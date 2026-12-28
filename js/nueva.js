@@ -23,7 +23,7 @@
   }
 
   // ── Datos ─────────────────────────────────────────────────
-  const fromRow = r => ({ rid: r.id, id: r.clave_origen, banco: (S.cuentas.find(c => c.id === r.cuenta_id) || {}).banco, fecha: r.fecha, fechaCompra: r.fecha_compra, concepto: r.concepto, propio: r.concepto_propio, quien: r.quien, nota: r.nota, op: r.operacion, importe: +r.importe, saldo: r.saldo, catId: r.categoria_id, categoria: (cat(r.categoria_id) || {}).nombre || "Otros", sub: r.subcategoria, confianza: r.confianza, corregido: r.corregido, pareja: r.pareja_clave, ref: r.ref_banco, origen: r.origen, partes: [] });
+  const fromRow = r => ({ rid: r.id, id: r.clave_origen, banco: (S.cuentas.find(c => c.id === r.cuenta_id) || {}).banco, fecha: r.fecha, fechaCompra: r.fecha_compra, concepto: r.concepto, propio: r.concepto_propio, quien: r.quien, nota: r.nota, op: r.operacion, importe: +r.importe, saldo: r.saldo, catId: r.categoria_id, categoria: (cat(r.categoria_id) || {}).nombre || "Otros", sub: r.subcategoria, confianza: r.confianza, corregido: r.corregido, pareja: r.pareja_clave, ref: r.ref_banco, origen: r.origen, de: r.reembolso_de, partes: [] });
   const toRow = m => B.toRow(m, S.cuentas, S.cats);
 
   async function loadAll() {
@@ -34,6 +34,7 @@
     S.sinHuchas = !hu || !hm; S.huchas = hu || []; S.hmovs = hm || [];
     S.cuentas = cu; S.conex = cx.filter(c => c.estado === "activa"); S.reglas = re; S.presu = pr; S.ajustes = (aj[0] || {}).datos || {};
     if (mo.length && !("corregido" in mo[0])) throw new Error("Falta ejecutar el archivo 002_editar.sql en Supabase.");
+    S.sinDevol = !!mo.length && !("reembolso_de" in mo[0]);
     S.movs = mo.map(fromRow);
     const by = new Map(S.movs.map(m => [m.rid, m]));
     rp.forEach(p => { const m = by.get(p.movimiento_id); if (m) m.partes.push({ id: p.id, catId: p.categoria_id, importe: +p.importe, nota: p.nota }); });
@@ -41,19 +42,24 @@
   }
   function index() {
     S.per = B.periods(S.movs, today());
-    S.movs.forEach(m => m.mes = B.periodOf(m, S.per));
+    S.movs.forEach(m => m.mes = m.cuenta = B.periodOf(m, S.per));
+    // Una devolución unida resta de su gasto: cuenta en la categoría y el mes de ese gasto
+    const by = new Map(S.movs.map(m => [m.rid, m]));
+    S.movs.forEach(m => { m.gasto = m.de && by.get(m.de) || null; m.devuelto = 0; });
+    S.movs.forEach(m => { if (m.gasto) { m.cuenta = m.gasto.mes; m.gasto.devuelto = r2(m.gasto.devuelto + m.importe); } });
     S.meses = Array.from(new Set(S.per.nomina.concat(S.per.edenred).map(p => p.mes))).sort();
     if (!S.meses.includes(S.mes) && !(S.view === "presupuesto" && mesesPresu().includes(S.mes))) S.mes = S.per.nomina[S.per.nomina.length - 1].mes;
   }
   // Un movimiento repartido cuenta en varias categorías; lo no repartido queda en la suya
   function lines(m) {
+    if (m.gasto) return [{ catId: m.gasto.catId, importe: m.importe }];
     if (!m.partes.length) return [{ catId: m.catId, importe: m.importe }];
     const rest = r2(m.importe - m.partes.reduce((a, p) => a + p.importe, 0));
     return m.partes.concat(rest ? [{ catId: m.catId, importe: rest }] : []);
   }
   function totals(k) {
     const t = {};
-    S.movs.filter(m => m.mes === k).forEach(m => lines(m).forEach(l => t[l.catId] = (t[l.catId] || 0) + l.importe));
+    S.movs.filter(m => m.cuenta === k).forEach(m => lines(m).forEach(l => t[l.catId] = (t[l.catId] || 0) + l.importe));
     const sum = f => S.cats.filter(f).reduce((a, c) => a + (t[c.id] || 0), 0);
     return { t, ing: sum(c => c.grupo === "Ingresos"), gas: sum(c => GASTO.includes(c.grupo)), dev: sum(c => c.nombre === "Reembolso") };
   }
@@ -92,6 +98,7 @@
   function resumen(v) {
     if (!S.movs.length) { v.innerHTML = `<div class="card empty"><p>Todavía no hay movimientos.</p><button class="btn" type="button">Importar extractos</button></div>`; $(".btn", v).onclick = () => go("datos"); return; }
     tarjetaCierre(v, "beforeend");
+    v.insertAdjacentHTML("beforeend", '<button class="btn" type="button" id="nuevo">Añadir a mano</button>');
     const nAv = avisos().length;
     v.insertAdjacentHTML("beforeend", `<button class="counter-pill" id="ana" type="button"><span>Análisis, avisos y simulador</span><b>${nAv ? (nAv === 1 ? "1 aviso" : nAv + " avisos") : ""} ›</b></button>`);
     $("#ana").onclick = () => go("analisis");
@@ -106,6 +113,9 @@
       ${rev ? `<button class="counter-pill" id="rev" type="button"><span>Movimientos por revisar</span><b>${rev} ›</b></button>` : ""}
       <div class="card"><div class="card-head"><h3>En qué se ha ido</h3>${prev.length ? '<span class="xsmall muted">media de los meses anteriores</span>' : ""}</div>${spend.map(x => `<button class="catbar" type="button" data-c="${x.c.id}"><div class="brow-top"><span class="name">${ICON[x.c.nombre] || "•"} ${esc(x.c.nombre)}</span><span class="vals num"><b>${eur(x.v)}</b>${x.avg != null ? ` · ${eur(x.avg)}` : ""}</span></div><div class="prog"><div style="width:${Math.max(0, x.v / max * 100)}%"></div></div></button>`).join("") || '<div class="empty">Sin gastos este mes.</div>'}</div>
       <p class="xsmall muted">Los traspasos entre tus cuentas no cuentan como ingreso ni como gasto.</p>`);
+    const nd = S.movs.filter(sinUnir).length;
+    if (nd) { $(".hero", v).insertAdjacentHTML("afterend", `<button class="counter-pill" id="dev" type="button"><span>Devoluciones sin unir a su gasto</span><b>${nd} ›</b></button>`); $("#dev").onclick = () => { S.f = { q: "", cat: "", banco: "", rev: false, dev: true, limit: 80 }; go("movimientos"); }; }
+    $("#nuevo").onclick = () => nuevoMov();
     if (rev) $("#rev").onclick = () => { S.f = { q: "", cat: "", banco: "", rev: true, limit: 80 }; go("movimientos"); };
     $$(".catbar", v).forEach(b => b.onclick = () => { S.f = { q: "", cat: b.dataset.c, banco: "", rev: false, limit: 80 }; go("movimientos"); });
   }
@@ -531,25 +541,28 @@
   const title = m => m.propio || m.quien || m.concepto;
   function movimientos(v) {
     const F = S.f;
-    if (!F.rev) v.appendChild(monthSwitch());
+    v.insertAdjacentHTML("beforeend", '<button class="btn" type="button" id="nuevo">Añadir a mano</button>');
+    $("#nuevo").onclick = () => nuevoMov();
+    if (!F.rev && !F.dev) v.appendChild(monthSwitch());
     v.insertAdjacentHTML("beforeend", `<input class="search" type="search" placeholder="Buscar concepto o importe" aria-label="Buscar" value="${esc(F.q)}">
       <div class="filters"><select id="fc" aria-label="Categoría"><option value="">Todas las categorías</option>${S.cats.map(c => `<option value="${c.id}" ${c.id === F.cat ? "selected" : ""}>${esc(c.nombre)}</option>`).join("")}</select>
       <select id="fb" aria-label="Cuenta"><option value="">Todas las cuentas</option>${S.cuentas.map(c => `<option ${c.banco === F.banco ? "selected" : ""}>${esc(c.banco)}</option>`).join("")}</select></div>
-      <div class="chips"><button type="button" class="chip ${F.rev ? "on" : ""}" id="fr" aria-pressed="${F.rev}">Por revisar, de todos los meses</button></div><div id="out"></div>`);
+      <div class="chips"><button type="button" class="chip ${F.rev ? "on" : ""}" id="fr" aria-pressed="${F.rev}">Por revisar, de todos los meses</button><button type="button" class="chip ${F.dev ? "on" : ""}" id="fd" aria-pressed="${!!F.dev}">Devoluciones sin unir</button></div><div id="out"></div>`);
     $("#fc").onchange = e => { F.cat = e.target.value; list(); }; $("#fb").onchange = e => { F.banco = e.target.value; list(); };
-    $("#fr").onclick = () => { F.rev = !F.rev; render(); };
+    $("#fr").onclick = () => { F.rev = !F.rev; F.dev = false; render(); };
+    $("#fd").onclick = () => { F.dev = !F.dev; F.rev = false; render(); };
     $(".search", v).oninput = e => { F.q = e.target.value; F.limit = 80; list(); };
     list();
   }
   function list() {
     const F = S.f, q = B.plain(F.q.trim()), qn = q.replace(",", ".");
-    const L = S.movs.filter(m => (F.rev ? m.confianza === "revisar" : m.mes === S.mes) && (!F.banco || m.banco === F.banco) && (!F.cat || lines(m).some(l => l.catId === F.cat)) &&
-      (!q || B.plain(m.propio + " " + m.concepto).includes(q) || Math.abs(m.importe).toFixed(2).includes(qn)));
+    const L = S.movs.filter(m => (F.rev ? m.confianza === "revisar" : F.dev ? sinUnir(m) : (F.cat ? m.cuenta : m.mes) === S.mes) && (!F.banco || m.banco === F.banco) && (!F.cat || lines(m).some(l => l.catId === F.cat)) &&
+      (!q || B.plain(m.propio + " " + m.concepto + " " + m.partes.map(p => p.nota || "").join(" ")).includes(q) || Math.abs(m.importe).toFixed(2).includes(qn)));
     const amount = m => F.cat ? lines(m).filter(l => l.catId === F.cat).reduce((a, l) => a + l.importe, 0) : m.importe;
     let day = "", h = `<div class="mov-sum"><span>${L.length} movimientos</span><b class="num">${eur(L.reduce((a, m) => a + amount(m), 0))}</b></div>`;
     L.slice(0, F.limit).forEach(m => {
       if (m.fecha !== day) { day = m.fecha; h += `<div class="group-h"><span>${dLabel(day)} ${day.slice(0, 4)}</span></div>`; }
-      h += `<button type="button" class="row" data-id="${m.rid}"><span class="ico" aria-hidden="true">${ICON[m.categoria] || "•"}</span><span class="mid"><div class="t">${esc(title(m))}</div><div class="s">${esc(m.categoria)}${m.partes.length ? " (repartido)" : ""} · ${esc(m.banco)}${m.nota ? " · " + esc(m.nota) : ""}</div></span><span class="amt num ${m.importe > 0 ? "pos" : ""}">${eur(m.importe)}</span></button>`;
+      h += `<button type="button" class="row" data-id="${m.rid}"><span class="ico" aria-hidden="true">${ICON[m.categoria] || "•"}</span><span class="mid"><div class="t">${esc(title(m))}</div><div class="s">${esc(m.categoria)}${m.partes.length ? " (repartido)" : ""}${m.devuelto ? " · te devolvieron " + eur(m.devuelto) : ""}${m.gasto ? " · devolución de " + esc(title(m.gasto)) : ""}${m.origen === "manual" ? " · a mano" : ""} · ${esc(m.banco)}${m.nota ? " · " + esc(m.nota) : ""}</div></span><span class="amt num ${m.importe > 0 ? "pos" : ""}">${eur(m.importe)}</span></button>`;
     });
     if (!L.length) h += '<div class="empty">No hay movimientos con estos filtros.</div>';
     if (L.length > F.limit) h += '<button class="btn secondary" id="more" type="button">Ver más</button>';
@@ -558,11 +571,57 @@
     if ($("#more")) $("#more").onclick = () => { F.limit += 200; list(); };
   }
 
+  // Devoluciones de los dos últimos meses que aún no se han unido a un gasto ni se han dado por buenas
+  const SUELTA = "Sin gasto concreto";
+  const sinUnir = m => !S.sinDevol && m.importe > 0 && m.categoria === "Reembolso" && !m.gasto && m.sub !== SUELTA && m.mes >= P.mesMas(mesActual(), -1);
+  // Gastos que esta devolución podría cubrir: de los 60 días anteriores, por lo menos del mismo importe
+  const candidatos = m => S.movs.filter(g => g.importe < 0 && g.categoria !== "Interno" && (g.rid === m.de || (g.fecha <= m.fecha && (Date.parse(m.fecha) - Date.parse(g.fechaCompra || g.fecha)) / 864e5 <= 60 && r2(-g.importe - g.devuelto) >= m.importe - 0.005))).slice(0, 80);
+
+  // ── Añadir a mano ─────────────────────────────────────────
+  function nuevoMov() {
+    const gastos = S.cats.filter(c => GASTO.includes(c.grupo) && c.nombre !== "Efectivo"), ingresos = S.cats.filter(c => c.grupo === "Ingresos");
+    openSheet("Añadir a mano", `<div class="field"><label for="nT">Qué es</label><select id="nT"><option value="efectivo">Gasto en efectivo</option><option value="edenred">Gasto con Edenred</option><option value="ingreso">Ingreso en efectivo</option></select></div>
+      <div class="field"><label for="nV">Importe</label><input id="nV" placeholder="0,00"></div><div class="field"><label for="nC">Concepto</label><input id="nC" maxlength="200" placeholder="Desayuno"></div>
+      <div class="field" id="fCat"><label for="nK">Categoría</label><select id="nK"></select></div><div class="field"><label for="nF">Fecha</label><input id="nF" type="date" value="${today()}" max="${today()}"></div>
+      <p class="xsmall muted" id="nI"></p><button class="btn" id="save" type="button">Guardar</button><p class="xsmall muted">Lo que pagas con la tarjeta de ${BANCO} llega solo: no hace falta apuntarlo.</p>`);
+    const libres = () => S.movs.filter(m => m.op === "cajero" && m.importe < 0 && m.categoria === "Efectivo").map(m => ({ rid: m.rid, fecha: m.fecha, mes: m.mes, libre: r2(-m.importe + m.partes.reduce((a, p) => a + p.importe, 0)) }));
+    const calcula = () => { const f = $("#nF").value || today(); return P.desdeCajero(libres(), B.periodOf({ banco: BANCO, fecha: f }, S.per), f, P.calc($("#nV").value) || 0); };
+    // El efectivo cuenta en el mes en que se sacó: si es otro, se dice
+    const otroMes = x => { const k = B.periodOf({ banco: BANCO, fecha: $("#nF").value || today() }, S.per), o = Array.from(new Set(x.partes.map(q => S.movs.find(m => m.rid === q.rid).mes))).filter(q => q !== k); return o.length ? ` Contará en ${o.map(mLabel).join(" y ")}, cuando sacaste el dinero.` : ""; };
+    const info = () => {
+      const t = $("#nT").value, L = t === "ingreso" ? ingresos : gastos, x = t === "efectivo" ? calcula() : null, sel = $("#nK").value;
+      $("#nK").innerHTML = L.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join(""); if (L.some(c => c.id === sel)) $("#nK").value = sel;
+      $("#fCat").hidden = t === "edenred";
+      $("#nI").textContent = t === "efectivo" ? (x.falta > 0.005 ? `${x.partes.length ? "Una parte sale" : "No sale"} de lo que has sacado del cajero. ${eur(x.falta)} contarán como un gasto nuevo.` : "Sale de lo que ya has sacado del cajero, así que no se cuenta dos veces.") + otroMes(x)
+        : t === "edenred" ? "Cuenta en Restaurantes. Cuando importes el extracto de Edenred, no se duplicará." : "Se suma a los ingresos de ese mes.";
+    };
+    ["#nT", "#nV", "#nF"].forEach(i => $(i).oninput = info); info();
+    $("#save").onclick = () => busy($("#save"), async () => {
+      const t = $("#nT").value, v = P.calc($("#nV").value), f = $("#nF").value, txt = $("#nC").value.trim();
+      if (!(v > 0)) throw new Error("Escribe un importe mayor que cero."); if (!f || f > today()) throw new Error("Elige una fecha que no sea futura.");
+      if (!txt) throw new Error("Escribe un concepto, para reconocerlo después.");
+      if (/\d{15,}/.test(txt)) throw new Error("No escribas números de tarjeta.");
+      const c = t === "edenred" ? catByName("Restaurantes").id : $("#nK").value;
+      const mov = async (banco, importe) => {
+        let cu = S.cuentas.find(x => x.banco === banco);
+        if (!cu) { [cu] = await N.insert("cuentas", [{ nombre: banco, banco, calendario: "nomina" }]); S.cuentas.push(cu); }
+        await N.insert("movimientos", [{ cuenta_id: cu.id, categoria_id: c, clave_origen: `MANUAL|${Date.now()}|${Math.random().toString(36).slice(2, 10)}`, origen: "manual", fecha: f, fecha_compra: f, concepto: txt, quien: txt, operacion: "manual", importe: r2(importe), confianza: "alta", corregido: true }]);
+      };
+      if (t === "efectivo") {
+        const x = calcula();
+        if (x.partes.length) await N.insert("repartos", x.partes.map(p => ({ movimiento_id: p.rid, categoria_id: c, importe: -p.v, nota: txt })));
+        if (x.falta > 0.005) await mov("Efectivo", -x.falta);
+      } else await mov(t === "edenred" ? "Edenred" : "Efectivo", t === "ingreso" ? v : -v);
+      await saved("Apuntado");
+    });
+  }
+
   // ── Editar un movimiento ──────────────────────────────────
   const strip = s => String(s).replace(/\\/g, "");
   const patternOf = m => "^" + B.plain(m.quien).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";
   function edit(m) {
     const opts = sel => S.cats.map(c => `<option value="${c.id}" ${c.id === sel ? "selected" : ""}>${esc(c.nombre)}</option>`).join("");
+    const devs = S.movs.filter(x => x.gasto === m), puede = !S.sinDevol && m.importe > 0 && !["Ingresos"].includes((cat(m.catId) || {}).grupo) && m.categoria !== "Interno", cand = puede ? candidatos(m) : [];
     // Para el efectivo, los conceptos del presupuesto que se pagan cada mes
     const sug = m.op === "cajero" ? Object.entries(plan(m.mes).by).flatMap(([catId, b]) => b.partes.filter(p => p.n && !p.anual && p.v > 0).map(p => ({ catId, n: p.n, v: p.v }))) : [];
     const same = S.movs.filter(x => x !== m && x.op === m.op && B.plain(x.quien) === B.plain(m.quien) && !x.corregido);
@@ -573,10 +632,12 @@
         <label class="radio"><input type="radio" name="sc" value="uno" checked><span>Solo a este</span></label>
         <label class="radio"><input type="radio" name="sc" value="prox"><span>A este y a los próximos de «${esc(m.quien)}»</span></label>
         ${same.length ? `<label class="radio"><input type="radio" name="sc" value="todos"><span>A este, a los próximos y ${same.length === 1 ? "al otro que ya hay" : `a los ${same.length} que ya hay`}</span></label>` : ""}</fieldset>
+      ${devs.length ? `<p class="small">Te han devuelto ${eur(m.devuelto)}: ${devs.map(x => esc(title(x))).join(", ")}.</p>` : ""}
+      ${puede ? `<div class="field"><label for="eD">¿Qué gasto te están devolviendo?</label><select id="eD"><option value="">Ninguno en concreto</option>${cand.map(g => `<option value="${g.rid}" ${g.rid === m.de ? "selected" : ""}>${dLabel(g.fechaCompra || g.fecha)} · ${esc(title(g).slice(0, 34))} · ${eur(-g.importe)}</option>`).join("")}</select><span class="xsmall muted">La devolución restará en la categoría de ese gasto.</span></div>` : ""}
       <div class="card-head"><h3 class="small">Repartir entre categorías</h3><button class="link" id="add" type="button">+ Añadir parte</button></div>
       ${sug.length ? `<p class="xsmall muted">Toca lo que pagaste con este dinero:</p><div class="dchips" id="sug">${sug.map((s, i) => `<button class="dchip" type="button" data-i="${i}">${esc(s.n)} ${eur(s.v)}</button>`).join("")}</div>` : ""}
       <div id="parts"></div><p class="xsmall muted" id="rest"></p>
-      <button class="btn" id="save" type="button">Guardar</button>`);
+      <button class="btn" id="save" type="button">Guardar</button>${m.origen === "manual" ? '<button class="btn danger" style="margin-top:10px" id="del" type="button">Borrar</button>' : ""}`);
     const sign = m.importe < 0 ? -1 : 1, D = m.partes.map(p => ({ catId: p.catId, nota: p.nota, v: String(r2(p.importe * sign)).replace(".", ",") }));
     const val = p => P.calc(p.v);
     const rest = () => { $("#rest").textContent = D.length ? `Quedan ${eur(Math.abs(m.importe) - D.reduce((a, p) => a + (val(p) || 0), 0))} en ${cat($("#eC").value).nombre}.` : ""; };
@@ -594,13 +655,14 @@
     $("#add").onclick = () => { D.push({ catId: (catByName("Otros") || S.cats[0]).id, v: "" }); draw(); };
     const scope = () => { $("#scope").hidden = $("#eC").value === m.catId && m.confianza !== "revisar"; };
     $("#eC").onchange = () => { scope(); rest(); }; scope();
+    if ($("#del")) $("#del").onclick = () => { const b = $("#del"); if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Pulsa otra vez para borrarlo"; return; } busy(b, async () => { await N.remove("movimientos", [m.rid]); await saved("Borrado"); }); };
     $("#save").onclick = () => busy($("#save"), async () => {
       const c = $("#eC").value, sc = $("#scope").hidden ? "uno" : $("input[name=sc]:checked").value;
       const parts = D.map(p => ({ catId: p.catId, nota: p.nota || "", v: r2(val(p)) }));
       if (parts.some(p => !(p.v > 0))) throw new Error("Pon un importe mayor que cero en cada parte.");
       if (r2(parts.reduce((a, p) => a + p.v, 0)) > r2(Math.abs(m.importe))) throw new Error("Las partes suman más que el movimiento.");
       const propio = $("#eP").value.trim(), moved = c !== m.catId;
-      await N.update("movimientos", [m.rid], Object.assign({ concepto_propio: propio, categoria_id: c, confianza: "alta", corregido: true }, moved ? { subcategoria: "" } : {}));
+      await N.update("movimientos", [m.rid], Object.assign({ concepto_propio: propio, categoria_id: c, confianza: "alta", corregido: true }, moved ? { subcategoria: "" } : {}, puede ? { reembolso_de: $("#eD").value || null, subcategoria: $("#eD").value ? "" : SUELTA } : {}));
       if (JSON.stringify(parts.map(p => [p.catId, p.v])) !== JSON.stringify(m.partes.map(p => [p.catId, r2(p.importe * sign)]))) {
         const old = m.partes.map(p => p.id);
         if (parts.length) await N.insert("repartos", parts.map(p => ({ movimiento_id: m.rid, categoria_id: p.catId, importe: p.v * sign, nota: p.nota })));
@@ -625,7 +687,7 @@
       <div id="res" style="margin-top:12px" aria-live="polite"></div><p class="xsmall muted">Puedes repetir un extracto: solo se añade lo nuevo y no se cambia lo que hayas corregido.</p></div>
       <div class="card" id="bk"></div><div class="card"><h3>Tus cuentas</h3><div class="counter-lines">${S.cuentas.map(c => `<div><span>${esc(c.nombre)}</span><b>${last(c.banco)}</b></div>`).join("")}<div><span>Reglas aprendidas</span><b>${S.reglas.length}</b></div></div></div>
       <div class="card"><h3>Copia de seguridad</h3><p class="small muted">Descarga todos tus movimientos en un archivo que se abre con Excel. Guárdalo en tu OneDrive.</p><button class="btn secondary" id="csv" type="button" ${S.movs.length ? "" : "disabled"}>Descargar copia</button></div>
-      <div class="card"><h3>Sesión</h3><p class="small muted">${esc(N.email())}</p><button class="btn secondary" id="out2" type="button">Cerrar sesión</button></div>`;
+      <div class="card"><h3>Sesión</h3><p class="small muted">${esc(N.email())}</p><button class="btn secondary" id="out2" type="button">Cerrar sesión</button><p class="small" style="margin-top:14px"><a href="antigua.html">Abrir la versión antigua, la del Excel</a></p></div>`;
     $("#files").onchange = async e => {
       const files = Array.from(e.target.files); e.target.disabled = true;
       $("#res").innerHTML = '<div class="spinner"></div>';
@@ -694,7 +756,7 @@
     if (titular && titular !== S.ajustes.titular) await N.upsert("ajustes", { datos: Object.assign({}, S.ajustes, { titular }) }, "user_id");
     const have = new Set(S.movs.map(m => m.id)), fresh = [];
     for (const [name, st] of stmts) {
-      const sinClave = st.movimientos.filter(m => !have.has(m.id)), delBanco = B.matchUp(sinClave, S.movs.filter(m => m.origen === "banco"), 3);
+      const sinClave = st.movimientos.filter(m => !have.has(m.id)), delBanco = B.matchUp(sinClave, S.movs.filter(m => m.origen === "banco" || m.origen === "manual"), 3);
       const nuevos = sinClave.filter(m => !delBanco.has(m));
       nuevos.forEach(m => { have.add(m.id); sort(m, titular, fixes); });
       fresh.push(...nuevos);

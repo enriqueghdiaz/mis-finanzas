@@ -48,3 +48,9 @@ test("cambiar un presupuesto solo un mes o en adelante", () => {
 test("ahorro con subida trimestral", () => {
   const o = { ahorro: 600, subida: 50, desde: "2027-01" }; assert.deepEqual(["2027-01", "2027-03", "2027-04", "2027-12", "2028-01"].map(k => P.ahorroDe(k, o)), [600, 600, 650, 750, 800]);
 });
+test("un gasto en efectivo sale de las retiradas del cajero", () => {
+  const R = [{ rid: "a", fecha: "2026-12-05", mes: "2026-12", libre: 50 }, { rid: "b", fecha: "2026-12-10", mes: "2026-12", libre: 20 }, { rid: "c", fecha: "2026-11-25", mes: "2026-11", libre: 30 }, { rid: "d", fecha: "2026-06-01", mes: "2026-06", libre: 99 }];
+  assert.deepEqual(P.desdeCajero(R, "2026-12", "2026-12-12", 10), { partes: [{ rid: "b", v: 10 }], falta: 0 });
+  assert.deepEqual(P.desdeCajero(R, "2026-12", "2026-12-12", 120), { partes: [{ rid: "b", v: 20 }, { rid: "a", v: 50 }, { rid: "c", v: 30 }], falta: 20 });
+  assert.deepEqual(P.desdeCajero([], "2026-12", "2026-12-12", 5), { partes: [], falta: 5 });
+});

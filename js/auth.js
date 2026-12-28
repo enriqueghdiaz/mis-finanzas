@@ -15,7 +15,7 @@
       authority: (s.authority || window.APP_CONFIG.AUTHORITY || "consumers").trim()
     };
   }
-  function redirectUri() { return location.origin + location.pathname; }
+  function redirectUri() { return location.origin + location.pathname.replace(/antigua\.html$/, ""); }
   function b64url(bytes) {
     let s = ""; bytes.forEach(b => s += String.fromCharCode(b));
     return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -67,13 +67,13 @@
   async function handleRedirect() {
     const q = new URLSearchParams(location.search);
     if (q.get("error")) {
-      history.replaceState(null, "", redirectUri());
+      history.replaceState(null, "", location.pathname);
       throw new Error(q.get("error_description") || q.get("error"));
     }
     const code = q.get("code");
     if (!code) return false;
     const saved = LS.get("fin_pkce");
-    history.replaceState(null, "", redirectUri());
+    history.replaceState(null, "", location.pathname);
     if (!saved || saved.state !== q.get("state")) throw new Error("La respuesta de inicio de sesión no coincide. Inténtalo de nuevo.");
     LS.del("fin_pkce");
     await tokenRequest({

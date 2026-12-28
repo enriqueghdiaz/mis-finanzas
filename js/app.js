@@ -53,7 +53,7 @@
     try { await Auth.handleRedirect(); } catch (e) { toast("Inicio de sesión: " + e.message, 5000); }
     armBack();
 
-    if (new URLSearchParams(location.search).get("nuevo")) { S.pendingNew = true; history.replaceState(null, "", Auth.redirectUri()); }
+    if (new URLSearchParams(location.search).get("nuevo")) { S.pendingNew = true; history.replaceState(null, "", location.pathname); }
     const st = settings();
     if (st.mode === "demo") return startDemo();
     if (!Auth.isSignedIn()) return showLogin();

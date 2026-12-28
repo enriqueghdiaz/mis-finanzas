@@ -97,7 +97,17 @@
     return [a, r2(sobra - a)];
   }
 
-  const api = { cierre, ahorroDe, cambiar, calc, vigente, estado, mesMas, reparto, simular, recibos };
+  // Un gasto en efectivo sale de lo que ya sacaste del cajero (que ya contó como gasto).
+  // Usa primero las retiradas del mismo mes, de la más reciente a la más antigua, y después las de los 45 días anteriores.
+  function desdeCajero(retiradas, mes, fecha, importe) {
+    const d = f => (Date.parse(fecha) - Date.parse(f)) / 864e5;
+    const L = retiradas.filter(r => r.libre > 0.005 && (r.mes === mes || (d(r.fecha) >= 0 && d(r.fecha) <= 45))).sort((a, b) => (b.mes === mes) - (a.mes === mes) || (a.fecha < b.fecha ? 1 : -1));
+    const out = []; let left = importe;
+    for (const r of L) { if (left <= 0.005) break; const v = r2(Math.min(r.libre, left)); out.push({ rid: r.rid, v }); left = r2(left - v); }
+    return { partes: out, falta: left };
+  }
+
+  const api = { desdeCajero, cierre, ahorroDe, cambiar, calc, vigente, estado, mesMas, reparto, simular, recibos };
   root.Presupuesto = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
