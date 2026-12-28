@@ -172,13 +172,14 @@
     $("#anio").onclick = () => anual(S.mes.slice(0, 4));
     const llegan = recibosDe(S.mes);
     if (llegan.length) v.insertAdjacentHTML("beforeend", `<p class="small recs">🧾 Este mes llega: ${esc(recTxt(llegan))}. Se paga con su hucha.</p>`);
-    const T = totals(S.mes), M = Object.assign(metas(), S.mes > mesActual() ? { objetivo: objetivoDe(S.mes) } : {}), ing = ingresosDe(S.mes), cats = S.cats.filter(c => GASTO.includes(c.grupo)), gasto = {}, pl = {}, cub = cubierto(S.mes);
+    const T = totals(S.mes), M = Object.assign(metas(), { objetivo: objetivoDe(S.mes) }), ing = ingresosDe(S.mes), cats = S.cats.filter(c => GASTO.includes(c.grupo)), gasto = {}, pl = {}, cub = cubierto(S.mes);
     cats.forEach(c => { gasto[c.id] = r2(-(T.t[c.id] || 0) - (cub[c.id] || 0)); pl[c.id] = (by[c.id] || {}).importe || 0; });
-    const E = P.estado({ ingresos: ing.v, devuelto: T.dev, gasto, plan: pl, objetivo: M.objetivo, minimo: M.minimo });
+    const E = P.estado({ ingresos: ing.v, devuelto: T.dev, gasto, plan: pl, objetivo: M.objetivo, minimo: Math.min(M.minimo, M.objetivo) });
+    if (ahorroMes(S.mes) != null) M.minimo = Math.min(M.minimo, M.objetivo);
     const margen = M.objetivo - M.minimo, guardar = Object.values(by).flatMap(b => b.partes).filter(p => p.anual).reduce((a, p) => a + p.v, 0);
     const efe = catByName("Efectivo"), suelto = efe ? gasto[efe.id] - pl[efe.id] : 0;
     const msg = !M.objetivo ? "Toca para fijar cuánto quieres ahorrar."
-      : E.nivel === "bien" ? `Vas bien para tu objetivo de ${eur(M.objetivo)}.`
+      : E.nivel === "bien" ? `Vas bien para tu objetivo de ${eur(M.objetivo)}${ahorroMes(S.mes) != null ? ", solo para este mes" : ""}.`
       : E.nivel === "margen" ? `Has usado ${eur(E.usado)} de los ${eur(margen)} de margen. El mínimo es ${eur(M.minimo)}.`
       : `Estás ${eur(M.minimo - E.ahorro)} por debajo de tu mínimo de ${eur(M.minimo)}.`;
     const row = c => {
@@ -205,7 +206,9 @@
       $$("#sheetBody [data-c]").forEach(b => b.onclick = () => editBudget(b.dataset.c));
     };
   }
-  const objetivoDe = k => P.ahorroDe(k, { ahorro: metas().objetivo, subida: metas().subida || 0, desde: mesActual() });
+  // Un mes concreto puede tener su propio ahorro, sin cambiar el del resto del año
+  const ahorroMes = k => (S.ajustes.ahorroMes || {})[k];
+  const objetivoDe = k => ahorroMes(k) != null ? ahorroMes(k) : P.ahorroDe(k, { ahorro: metas().objetivo, subida: metas().subida || 0, desde: mesActual() });
   // Recibos que tocan en un mes, según las huchas de recibos
   const recibosDe = k => S.huchas.filter(h => h.tipo === "recibos" && h.estado !== "archivada").flatMap(h => h.desglose.filter(d => +d.mes === +k.slice(5)));
   const recTxt = L => L.map(d => `${d.n}, ${eur(d.v)}`).join(" · ");
@@ -223,14 +226,18 @@
     $$("#sheetBody [data-m]").forEach(b => b.onclick = () => { enter("presupuesto", { mes: b.dataset.m }, () => anual(y)); });
   }
   function editGoal() {
-    const M = metas();
-    openSheet("Tu ahorro", `<div class="field"><label for="gO">Objetivo al mes</label><input id="gO" inputmode="decimal" value="${inp(M.objetivo)}"></div>
+    const M = metas(), k = S.mes > mesActual() ? S.mes : mesActual(), nm = mLabel(k).toLowerCase(), propio = ahorroMes(k);
+    openSheet("Tu ahorro", `<div class="field"><label for="gE">Solo en ${nm}</label><input id="gE" inputmode="decimal" placeholder="Como siempre" value="${propio != null ? inp(propio) : ""}"><span class="xsmall muted">Para un mes en que no llegues, o puedas ahorrar más. Déjalo vacío para usar tu objetivo de siempre.</span></div><h3 class="small">Todos los meses</h3>
+      <div class="field"><label for="gO">Objetivo al mes</label><input id="gO" inputmode="decimal" value="${inp(M.objetivo)}"></div>
       <div class="field"><label for="gM">Mínimo, si el mes se complica</label><input id="gM" inputmode="decimal" value="${inp(M.minimo)}"></div><div class="field"><label for="gS">Subida cada trimestre</label><input id="gS" inputmode="decimal" value="${inp(M.subida || 0)}"></div><button class="btn" id="save" type="button">Guardar</button>`);
     $("#save").onclick = () => busy($("#save"), async () => {
       const objetivo = P.calc($("#gO").value), minimo = P.calc($("#gM").value), subida = P.calc($("#gS").value || "0");
       if (!(objetivo >= 0 && minimo >= 0 && subida >= 0)) throw new Error("Escribe los importes con números, por ejemplo 600 y 450.");
       if (minimo > objetivo) throw new Error("El mínimo no puede ser mayor que el objetivo.");
-      await N.upsert("ajustes", { datos: Object.assign({}, S.ajustes, { ahorro: { objetivo, minimo, subida } }) }, "user_id");
+      const e = $("#gE").value.trim(), v = e ? P.calc(e) : null, porMes = Object.assign({}, S.ajustes.ahorroMes);
+      if (e && !(v >= 0)) throw new Error(`Escribe con números el ahorro de ${nm}, o déjalo vacío.`);
+      if (v == null) delete porMes[k]; else porMes[k] = v;
+      await N.upsert("ajustes", { datos: Object.assign({}, S.ajustes, { ahorro: { objetivo, minimo, subida }, ahorroMes: porMes }) }, "user_id");
       await loadAll(); closeSheet(); render(); toast("Guardado");
     });
   }
@@ -287,6 +294,8 @@
   const mesActual = () => S.per.nomina[S.per.nomina.length - 1].mes;
   const nonZero = async (table, rows) => { const L = rows.filter(r => r.importe); if (L.length) await N.insert(table, L); };
   const apuntes = id => S.hmovs.filter(m => m.hucha_id === id);
+  // Huchas que este mes se han dejado a 0 a propósito: no se vuelven a pedir
+  const sinAporte = k => (S.ajustes.sinAporte || {})[k] || [];
   const aportado = (id, k) => S.hmovs.some(m => m.hucha_id === id && m.tipo === "aporte" && m.mes.slice(0, 7) === k);
   const conSaldo = () => S.huchas.map(h => Object.assign({}, h, {
     objetivo: +h.objetivo, aporte: +h.aporte, saldo: r2(apuntes(h.id).reduce((a, m) => a + +m.importe, 0)),
@@ -302,11 +311,11 @@
 
   function huchas(v) {
     if (S.sinHuchas) { v.innerHTML = '<div class="alert err"><span class="i">!</span><div>Falta ejecutar el archivo 005_huchas.sql en Supabase.</div></div>'; return; }
-    const HS = conSaldo(), act = HS.filter(h => h.estado !== "archivada"), arch = HS.filter(h => h.estado === "archivada"), k = mesActual(), M = metas();
+    const HS = conSaldo(), act = HS.filter(h => h.estado !== "archivada"), arch = HS.filter(h => h.estado === "archivada"), k = mesActual(), M = Object.assign(metas(), { objetivo: objetivoDe(k) });
     const total = r2(HS.reduce((a, h) => a + h.saldo, 0)), real = S.ajustes.saldoHuchas, dif = real ? r2(real.v - total) : 0;
     if (!act.length) v.innerHTML = '<div class="card empty"><p>Todavía no tienes huchas.</p></div>';
     else {
-      const pend = act.filter(h => h.estado === "activa" && !aportado(h.id, k)), rep = P.reparto(act, M.objetivo), toca = r2(pend.reduce((a, h) => a + (rep.out[h.id] || 0), 0));
+      const pend = act.filter(h => h.estado === "activa" && !aportado(h.id, k) && !sinAporte(k).includes(h.id)), rep = P.reparto(act, M.objetivo), toca = r2(pend.reduce((a, h) => a + (rep.out[h.id] || 0), 0));
       const hecho = S.hmovs.some(m => m.tipo === "aporte" && m.mes.slice(0, 7) === k);
       const desde = hecho ? P.mesMas(k, 1) : k, fin = P.simular(act, { ahorro: M.objetivo, subida: M.subida || 0, desde });
       const linea = h => {
@@ -345,16 +354,17 @@
   }
 
   function aportar() {
-    const k = mesActual(), HS = conSaldo().filter(h => h.estado === "activa"), rep = P.reparto(HS, metas().objetivo).out, L = HS.filter(h => !aportado(h.id, k) && rep[h.id] > 0);
+    const k = mesActual(), HS = conSaldo().filter(h => h.estado === "activa"), rep = P.reparto(HS, objetivoDe(k)).out, L = HS.filter(h => !aportado(h.id, k) && !sinAporte(k).includes(h.id) && rep[h.id] > 0);
     openSheet(`Aportación de ${mLabel(k)}`, `<p class="small muted">Cambia lo que haga falta y deja a 0 lo que no quieras aportar.</p>${L.map((h, i) => `<div class="aline"><label for="a${i}">${esc(h.icono)} ${esc(h.nombre)}</label><input id="a${i}" value="${inp(rep[h.id])}"></div>`).join("")}
       <p class="mov-sum"><span>Total que tienes que pasar</span><b class="num" id="tot"></b></p><button class="btn" id="save" type="button">Ya lo he pasado</button>`);
     const vals = () => L.map((h, i) => P.calc($("#a" + i).value || "0")), sum = () => { const t = vals().reduce((a, b) => a + b, 0); $("#tot").textContent = isNaN(t) ? "Hay un importe que no se entiende" : eur(t); };
     $$("#sheetBody input").forEach(i => i.oninput = sum); sum();
     $("#save").onclick = () => busy($("#save"), async () => {
       const x = vals(); if (x.some(n => !(n >= 0))) throw new Error("Revisa los importes.");
-      if (!x.some(n => n > 0)) throw new Error("No hay nada que apuntar.");
+      const cero = L.filter((h, i) => !x[i]).map(h => h.id);
+      if (cero.length) await N.upsert("ajustes", { datos: Object.assign({}, S.ajustes, { sinAporte: { [k]: sinAporte(k).concat(cero) } }) }, "user_id");
       await nonZero("hucha_movs", L.map((h, i) => ({ hucha_id: h.id, fecha: today(), mes: k + "-01", tipo: "aporte", importe: x[i], nota: "" })));
-      await saved("Aportación apuntada");
+      await saved(x.some(n => n > 0) ? "Aportación apuntada" : "Hecho, este mes no se aporta");
     });
   }
 
