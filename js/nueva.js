@@ -168,11 +168,10 @@
       : E.nivel === "margen" ? `Has usado ${eur(E.usado)} de los ${eur(margen)} de margen. El mínimo es ${eur(M.minimo)}.`
       : `Estás ${eur(M.minimo - E.ahorro)} por debajo de tu mínimo de ${eur(M.minimo)}.`;
     const row = c => {
-      const g = gasto[c.id], p = pl[c.id], left = r2(p - g), x = by[c.id] || { partes: [] };
-      const sub = x.partes.filter(q => q.n).map(q => `${q.n} ${eur(q.v)}`).join(" · ") || x.nota || "";
+      const g = gasto[c.id], p = pl[c.id], left = r2(p - g);
       return `<button class="catbar" type="button" data-c="${c.id}"><div class="brow-top"><span class="name">${ICON[c.nombre] || "•"} ${esc(c.nombre)}</span><span class="vals num"><b>${eur(g)}</b> de ${eur(p)}</span></div>
         <div class="prog ${left < 0 ? "over" : p && g / p >= 0.85 ? "near" : ""}"><div style="width:${p ? Math.min(100, Math.max(0, g / p * 100)) : g > 0 ? 100 : 0}%"></div></div>
-        <div class="bfoot"><span class="xsmall muted">${esc(sub)}</span><span class="xsmall num ${left < 0 ? "neg" : "muted"}">${left < 0 ? "Te has pasado " + eur(-left) : "Quedan " + eur(left)}</span></div></button>`;
+        <div class="bfoot"><span class="xsmall num ${left < 0 ? "neg" : "muted"}">${left < 0 ? "Te has pasado " + eur(-left) : "Quedan " + eur(left)}</span></div></button>`;
     };
     v.insertAdjacentHTML("beforeend", `<div class="card hero"><div class="label">Te queda para gastar</div><div class="big num">${eur(E.queda - guardar)}</div>
       <div class="hero-row"><div><span>Presupuesto</span><b class="num">${eur(E.total)}</b></div><div><span>Gastado${T.dev ? ", sin lo devuelto" : ""}</span><b class="num">${eur(E.gastado - T.dev)}</b></div></div></div>
