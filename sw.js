@@ -1,6 +1,6 @@
 // Service worker: guarda la app para que abra al instante y sin conexión.
 // Los datos del Excel NO pasan por aquí (van directos a Microsoft Graph).
-const CACHE = "mis-finanzas-v15";
+const CACHE = "mis-finanzas-v16";
 const SHELL = ["./", "index.html", "style.css", "config.js", "manifest.webmanifest",
   "js/auth.js", "js/excel.js", "js/demo.js", "js/charts.js", "js/app.js",
   "nueva.html", "nueva.css", "config-nube.js", "js/banco.js", "js/presupuesto.js", "js/nube.js", "js/nueva.js", "js/retorno.js",

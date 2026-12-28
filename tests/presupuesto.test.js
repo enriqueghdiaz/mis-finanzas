@@ -32,3 +32,7 @@ test("avisa del primer recibo que la hucha no cubriría", () => {
   const r = P.recibos(h, "2027-01", false); assert.equal(r.list[0].k, "2027-03"); assert.equal(r.list[0].falta, 0); assert.equal(r.falta.n, "y"); assert.equal(r.falta.falta, 5);
   assert.equal(P.recibos({ ...h, desglose: [{ n: "x", v: 25, mes: 1, pagado: "2027-01" }] }, "2027-01", true).list.length, 0);
 });
+test("cierre de mes: primero hasta el tope y después a la otra hucha", () => {
+  assert.deepEqual(P.cierre(150, 1800, 2400), [150, 0]); assert.deepEqual(P.cierre(150, 2350, 2400), [50, 100]);
+  assert.deepEqual(P.cierre(150, 3000, 2400), [0, 150]); assert.deepEqual(P.cierre(-20, 0, 2400), [0, 0]);
+});

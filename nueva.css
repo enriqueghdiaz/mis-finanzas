@@ -36,4 +36,4 @@ button.dchip { padding: 8px 11px; font-size: 13px; cursor: pointer; color: var(-
 .hname input { min-width: 0; }
 .bline .two { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .bline .two select { min-width: 0; padding: 9px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
-#tMeta[hidden], #tRec[hidden], #fA[hidden] { display: none; }
+#rAviso[hidden], #tMeta[hidden], #tRec[hidden], #fA[hidden] { display: none; }

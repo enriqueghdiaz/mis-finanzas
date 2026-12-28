@@ -69,7 +69,14 @@
     return { list, falta: list.find(x => x.falta > 0) || null };
   }
 
-  const api = { calc, vigente, estado, mesMas, reparto, simular, recibos };
+  // Reparte lo que sobra al cerrar el mes: a una hucha hasta un tope y el resto a otra
+  function cierre(sobra, saldo, hasta) {
+    if (!(sobra > 0)) return [0, 0];
+    const a = r2(Math.min(sobra, Math.max(0, hasta - saldo)));
+    return [a, r2(sobra - a)];
+  }
+
+  const api = { cierre, calc, vigente, estado, mesMas, reparto, simular, recibos };
   root.Presupuesto = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

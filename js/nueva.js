@@ -90,6 +90,7 @@
 
   function resumen(v) {
     if (!S.movs.length) { v.innerHTML = `<div class="card empty"><p>Todavía no hay movimientos.</p><button class="btn" type="button">Importar extractos</button></div>`; $(".btn", v).onclick = () => go("datos"); return; }
+    tarjetaCierre(v, "beforeend");
     v.appendChild(monthSwitch());
     const T = totals(S.mes), prev = S.meses.slice(0, S.meses.indexOf(S.mes)).slice(-3).map(totals), neto = T.ing + T.gas + T.dev;
     const rev = S.movs.filter(m => m.confianza === "revisar").length;
@@ -268,10 +269,12 @@
           ${h.objetivo ? `<div class="prog"><div style="width:${Math.min(100, Math.max(0, h.saldo / h.objetivo * 100))}%"></div></div>` : ""}<div class="bfoot"><span class="xsmall muted">${esc(a)}</span><span class="xsmall ${mal ? "neg" : "muted"}">${esc(b)}</span></div></button>`; }).join("")}</div>
         ${rep.sobra > 0 ? `<p class="small muted">Quedan ${eur(rep.sobra)} de tu ahorro mensual sin hucha.</p>` : ""}`;
     }
-    v.insertAdjacentHTML("beforeend", `<button class="btn secondary" type="button" id="nh">Crear una hucha</button>${arch.length ? `<details class="small"><summary class="muted">Archivadas (${arch.length})</summary>${arch.map(h => `<button class="catbar" type="button" data-h="${h.id}">${esc(h.icono)} ${esc(h.nombre)}</button>`).join("")}</details>` : ""}
+    v.insertAdjacentHTML("beforeend", `${act.length ? `<button class="counter-pill" type="button" id="des"><span>Lo que sobre cada mes<small class="brow-sub" style="display:block;white-space:normal">${esc(destinoTxt(destino()))}</small></span><b>›</b></button>` : ""}<button class="btn secondary" type="button" id="nh">Crear una hucha</button>${arch.length ? `<details class="small"><summary class="muted">Archivadas (${arch.length})</summary>${arch.map(h => `<button class="catbar" type="button" data-h="${h.id}">${esc(h.icono)} ${esc(h.nombre)}</button>`).join("")}</details>` : ""}
       ${act.length ? `<p class="xsmall muted">Las fechas suponen que cumples tu ahorro de ${eur(M.objetivo)} al mes${M.subida ? ` y que lo subes ${eur(M.subida)} cada trimestre` : ""}. Puedes cambiarlo en Presupuesto.</p>` : ""}`);
     $$("[data-h]", v).forEach(b => b.onclick = () => verHucha(b.dataset.h));
     $("#nh").onclick = () => editHucha(null);
+    if ($("#des")) $("#des").onclick = editDestino;
+    tarjetaCierre(v, "afterbegin");
     if ($("#apo")) $("#apo").onclick = aportar;
     if ($("#real")) $("#real").onclick = () => {
       openSheet("Tus cuentas de ahorro", `<div class="field"><label for="rV">Total que tienes ahora, con los fondos</label><input id="rV" value="${real ? inp(real.v) : ""}" placeholder="1000+2500,50"></div><p class="xsmall muted">Los fondos cambian de valor cada día. Actualízalo cuando quieras y ajusta la hucha que corresponda.</p><button class="btn" id="save" type="button">Guardar</button>`);
@@ -327,12 +330,13 @@
     openSheet(id ? "Editar hucha" : "Nueva hucha", `<div class="hname"><div class="field"><label for="hI">Icono</label><input id="hI" maxlength="8" value="${esc(h.icono)}"></div><div class="field"><label for="hNo">Nombre</label><input id="hNo" maxlength="60" value="${esc(h.nombre)}"></div></div>
       <div class="field"><label for="hT">Tipo</label><select id="hT"><option value="meta">Ahorrar para algo</option><option value="recibos" ${h.tipo === "recibos" ? "selected" : ""}>Recibos que no llegan cada mes</option></select></div>
       <div id="tMeta"><div class="field"><label for="hO">Objetivo (0 si no tiene)</label><input id="hO" value="${inp(h.objetivo)}"></div><div class="field"><label for="hF">Para cuándo (opcional)</label><input id="hF" type="month" value="${h.fecha ? h.fecha.slice(0, 7) : ""}"></div>
-        <label class="radio"><input type="checkbox" id="hR" ${h.resto ? "checked" : ""}><span>Se lleva lo que quede del ahorro después de las demás</span></label></div>
+        <label class="radio"><input type="checkbox" id="hR" ${h.resto ? "checked" : ""}><span>Se lleva lo que quede del ahorro después de las demás</span></label><div class="alert" id="rAviso" hidden><span class="i">!</span><div>Solo puede hacerlo una hucha. «${esc((S.huchas.find(x => x.resto && x.id !== id) || {}).nombre)}» dejará de recibirlo y se quedará sin aportación.</div></div></div>
       <div id="tRec"><div id="lines"></div><button class="link" id="add" type="button">+ Añadir recibo</button><p class="xsmall muted" id="year"></p></div>
       <div class="field" id="fA"><label for="hA">Aportación al mes</label><input id="hA" value="${inp(h.aporte)}"></div>
       <div class="field"><label for="hE">Estado</label><select id="hE">${[["activa", "Activa"], ["pausada", "En pausa, sin aportaciones"], ["archivada", "Archivada"]].map(([a, b]) => `<option value="${a}" ${a === h.estado ? "selected" : ""}>${b}</option>`).join("")}</select></div>
       <button class="btn" id="save" type="button">Guardar</button>`);
-    const show = () => { const r = $("#hT").value === "recibos"; $("#tMeta").hidden = r; $("#tRec").hidden = !r; $("#fA").hidden = !r && $("#hR").checked; };
+    const otraResto = S.huchas.find(x => x.resto && x.id !== id && x.estado !== "archivada");
+    const show = () => { $("#rAviso").hidden = !(otraResto && $("#hR").checked); const r = $("#hT").value === "recibos"; $("#tMeta").hidden = r; $("#tRec").hidden = !r; $("#fA").hidden = !r && $("#hR").checked; };
     const year = () => { const t = L.reduce((a, l) => a + (P.calc(l.e) || 0), 0); $("#year").textContent = `Suman ${eur(t)} al año: ${eur(Math.ceil(t / 12 * 100 - 1e-6) / 100)} al mes.`; };
     const draw = () => {
       $("#lines").innerHTML = L.map((l, i) => `<div class="bline"><input placeholder="Recibo" maxlength="60" aria-label="Recibo ${i + 1}" value="${esc(l.n)}"><input placeholder="0,00" aria-label="Importe ${i + 1}" value="${esc(l.e)}"><button class="icon-btn" type="button" aria-label="Quitar recibo ${i + 1}">✕</button>
@@ -354,6 +358,58 @@
       if (otra && otra.length) await N.update("huchas", otra, { resto: false });
       id ? await N.update("huchas", [id], row) : await N.insert("huchas", [Object.assign(row, { orden: 10 * (S.huchas.length + 1) })]);
       await saved();
+    });
+  }
+
+  // ── Cierre de mes ─────────────────────────────────────────
+  // Lo que sobra es lo que ha crecido el saldo de Openbank en el mes, con los traspasos a huchas ya restados.
+  // Edenred no cuenta: ese dinero no se puede pasar a otra cuenta.
+  function cierrePendiente() {
+    const k = P.mesMas(mesActual(), -1), hechos = S.ajustes.cierres || {};
+    if (S.sinHuchas || !S.huchas.length || k in hechos || !plan(k).de) return null;
+    const mov = S.movs.filter(m => m.mes === k && m.banco === BANCO), suma = f => r2(mov.filter(f).reduce((a, m) => a + m.importe, 0));
+    // El sobrante del mes anterior se traspasa ya en este mes: no es un gasto suyo
+    const antes = hechos[P.mesMas(k, -1)] || 0, interno = m => m.categoria === "Interno";
+    const aportes = r2(S.hmovs.filter(m => m.tipo === "aporte" && m.mes.slice(0, 7) === k).reduce((a, m) => a + +m.importe, 0)), pasado = r2(-suma(interno) - antes);
+    return { k, neto: suma(m => !interno(m)), pasado, aportes, sobra: r2(suma(() => true) + antes) };
+  }
+  function destino() {
+    const act = conSaldo().filter(h => h.estado === "activa" && h.tipo === "meta"), c = S.ajustes.cierre || {}, resto = act.find(h => h.resto);
+    // Si no se ha elegido, una hucha sin aportación propia, hasta un tercio de su objetivo (4 de 12 meses, en un colchón)
+    const a = act.find(h => h.id === c.hucha) || act.find(h => !h.resto && !h.aporte && h.saldo < h.objetivo) || resto;
+    return { act, a, b: resto && a !== resto ? resto : null, hasta: a ? (a.id === c.hucha ? c.hasta : r2(a.objetivo / 3)) : 0 };
+  }
+  const destinoTxt = ({ a, b, hasta }) => !a ? "Elige una hucha" : `${a.nombre}${b ? ` hasta ${eur(hasta)}, después ${b.nombre}` : ""}`;
+  function tarjetaCierre(v, donde) {
+    const c = cierrePendiente(); if (!c) return;
+    v.insertAdjacentHTML(donde, `<div class="card"><h3>Cierre de ${mLabel(c.k)}</h3><p class="small muted">${c.sobra > 0 ? `Te han sobrado ${eur(c.sobra)} en ${BANCO}.` : `${BANCO} ha terminado el mes con ${eur(-c.sobra)} menos.`}</p><button class="btn" type="button" id="cie">Cerrar el mes</button></div>`);
+    $("#cie").onclick = () => cerrarMes(c);
+  }
+  function cerrarMes(c) {
+    const D = destino(), [x, y] = P.cierre(c.sobra, D.a ? D.a.saldo : 0, D.b ? D.hasta : Infinity), L = [[D.a, x], [D.b, y]].filter(([h]) => h && c.sobra > 0);
+    const falta = r2(c.aportes - c.pasado);
+    openSheet(`Cierre de ${mLabel(c.k)}`, `<div class="counter-lines"><div><span>Ingresos menos gastos en ${BANCO}</span><b class="num">${eur(c.neto)}</b></div><div><span>Pasado a otras cuentas tuyas</span><b class="num">${eur(-c.pasado)}</b></div><div><span>${c.sobra >= 0 ? "Te ha sobrado" : "Te ha faltado"}</span><b class="num">${eur(Math.abs(c.sobra))}</b></div></div>
+      ${falta > 0.005 ? `<div class="alert" style="margin-top:12px"><span class="i">!</span><div>Apuntaste ${eur(c.aportes)} en tus huchas, pero en ${BANCO} solo veo ${eur(Math.max(0, c.pasado))} traspasados. Parte de lo que sobra puede ser ese dinero.</div></div>` : ""}
+      ${L.length ? `<p class="small muted" style="margin-top:14px">Pásalo a tu cuenta de ahorro. Puedes cambiar las cantidades.</p>${L.map(([h, n], i) => `<div class="aline"><label for="c${i}">${esc(h.icono)} ${esc(h.nombre)}</label><input id="c${i}" value="${inp(n)}"></div>`).join("")}` : '<p class="small muted" style="margin-top:14px">Este mes no hay nada que repartir.</p>'}
+      <button class="btn" id="save" type="button">${L.length ? "Ya lo he pasado" : "Cerrar el mes"}</button>${L.length ? '<button class="btn secondary" style="margin-top:10px" id="nada" type="button">Dejarlo en la cuenta</button>' : ""}`);
+    const fin = async (vals) => {
+      if (vals.some(n => !(n >= 0))) throw new Error("Revisa los importes.");
+      const t = r2(vals.reduce((a, b) => a + b, 0));
+      // Primero se marca el mes como cerrado, para que repetirlo no apunte el dinero dos veces
+      await N.upsert("ajustes", { datos: Object.assign({}, S.ajustes, { cierres: Object.assign({}, S.ajustes.cierres, { [c.k]: t }) }) }, "user_id");
+      await nonZero("hucha_movs", L.map(([h], i) => ({ hucha_id: h.id, fecha: today(), mes: mesActual() + "-01", tipo: "extra", importe: vals[i] || 0, nota: `Sobrante de ${mLabel(c.k)}` })));
+      await saved(`${mLabel(c.k)}, cerrado`);
+    };
+    $("#save").onclick = () => busy($("#save"), () => fin(L.map((_, i) => P.calc($("#c" + i).value || "0"))));
+    if ($("#nada")) $("#nada").onclick = () => busy($("#nada"), () => fin([]));
+  }
+  function editDestino() {
+    const D = destino();
+    openSheet("Lo que sobre cada mes", `<p class="small muted">Al cobrar, la app te propondrá pasar lo que haya sobrado en ${BANCO} a esta hucha.</p><div class="field"><label for="dH">Hucha</label><select id="dH">${D.act.map(h => `<option value="${h.id}" ${h === D.a ? "selected" : ""}>${esc(h.nombre)}</option>`).join("")}</select></div>
+      <div class="field"><label for="dT">Hasta tener</label><input id="dT" value="${inp(D.hasta)}"></div><p class="xsmall muted">Cuando llegue a esa cantidad, irá a la hucha que se lleva lo que queda del ahorro.</p><button class="btn" id="save" type="button">Guardar</button>`);
+    $("#save").onclick = () => busy($("#save"), async () => {
+      const hasta = P.calc($("#dT").value); if (!(hasta >= 0)) throw new Error("Escribe una cantidad, por ejemplo 2000.");
+      await N.upsert("ajustes", { datos: Object.assign({}, S.ajustes, { cierre: { hucha: $("#dH").value, hasta } }) }, "user_id"); await saved();
     });
   }
 
