@@ -60,3 +60,9 @@ button.dchip { padding: 8px 11px; font-size: 13px; cursor: pointer; color: var(-
 .avisof + .link { margin-top: 12px; }
 .libre p { margin: 6px 0 0; }
 .libre.over { background: var(--neg-soft); }
+.desp summary { display: flex; justify-content: space-between; align-items: center; cursor: pointer; list-style: none; }
+.desp summary::-webkit-details-marker { display: none; }
+.desp summary h3 { margin: 0; }
+.desp summary::after { content: "›"; font-size: 22px; line-height: 1; color: var(--text-2); transform: rotate(90deg); transition: transform .15s; }
+.desp[open] summary::after { transform: rotate(-90deg); }
+.desp[open] summary { margin-bottom: 10px; }

@@ -117,6 +117,8 @@
     const nd = S.movs.filter(sinUnir).length;
     if (nd) { $(".hero", v).insertAdjacentHTML("afterend", `<button class="counter-pill" id="dev" type="button"><span>Devoluciones sin unir a su gasto</span><b>${nd} ›</b></button>`); $("#dev").onclick = () => { enter("movimientos", { f: { dev: true } }); }; }
     $("#nuevo").onclick = () => nuevoMov();
+    // Se recuerda en este dispositivo si lo has dejado abierto o cerrado
+    if ($("#cuadre")) $("#cuadre").ontoggle = e => guardaLocal({ cuadre: e.target.open });
     if (rev) $("#rev").onclick = () => { enter("movimientos", { f: { rev: true } }); };
     $$(".catbar", v).forEach(b => b.onclick = () => { enter("movimientos", { f: { cat: b.dataset.c } }); });
   }
@@ -453,8 +455,8 @@
     const L = C.filter(c => c && c.antes != null); if (!L.length) return "";
     const ant = mLabel(P.mesMas(L[0].k, -1)).replace(/ .*/, "").toLowerCase(), nm = mLabel(L[0].k).replace(/ .*/, "").toLowerCase(), o = L.find(c => c.banco === BANCO);
     const fila = (n, f, siempre) => siempre || L.some(c => Math.abs(c[f]) > 0.005) ? `<tr><td>${n}</td>${L.map(c => `<td class="num">${Math.abs(c[f]) > 0.005 ? eur(c[f]) : "–"}</td>`).join("")}</tr>` : "";
-    return `<div class="card" id="cuadre"><h3>De dónde sale</h3><table class="table"><thead><tr><th></th>${L.map(c => `<th>${c.banco}</th>`).join("")}</tr></thead><tbody>${fila("Quedaba de " + ant, "antes", 1)}${fila("Ingresos de " + nm, "ing", 1)}${fila("Gastos de " + nm, "gas", 1)}${fila("Te han devuelto", "dev")}${fila("Traspasos a otras cuentas", "tras")}</tbody><tfoot><tr><td>Saldo de hoy</td>${L.map(c => `<td class="num">${eur(c.saldo)}</td>`).join("")}</tr></tfoot></table>
-      ${o && o.dia != null && Math.abs(o.dia - o.antes) > 0.005 ? `<p class="xsmall muted">Justo antes de cobrar tenías ${eur(o.dia)} en ${BANCO}. La diferencia es lo de ${ant} que llegó después: préstamos devueltos, devoluciones y compras.</p>` : ""}</div>`;
+    return `<details class="card desp" id="cuadre" ${local().cuadre ? "open" : ""}><summary><h3>De dónde sale</h3></summary><table class="table"><thead><tr><th></th>${L.map(c => `<th>${c.banco}</th>`).join("")}</tr></thead><tbody>${fila("Quedaba de " + ant, "antes", 1)}${fila("Ingresos de " + nm, "ing", 1)}${fila("Gastos de " + nm, "gas", 1)}${fila("Te han devuelto", "dev")}${fila("Traspasos a otras cuentas", "tras")}</tbody><tfoot><tr><td>Saldo de hoy</td>${L.map(c => `<td class="num">${eur(c.saldo)}</td>`).join("")}</tr></tfoot></table>
+      ${o && o.dia != null && Math.abs(o.dia - o.antes) > 0.005 ? `<p class="xsmall muted">Justo antes de cobrar tenías ${eur(o.dia)} en ${BANCO}. La diferencia es lo de ${ant} que llegó después: préstamos devueltos, devoluciones y compras.</p>` : ""}</details>`;
   }
 
   // ── Cierre de mes ─────────────────────────────────────────
@@ -746,7 +748,8 @@
   const local = () => { try { return JSON.parse(localStorage.getItem("fin_settings")) || {}; } catch (e) { return {}; } };
   const tema = () => local().theme || "auto";
   function aplicaTema(t) { t === "auto" ? document.documentElement.removeAttribute("data-theme") : document.documentElement.setAttribute("data-theme", t); }
-  function ponTema(t) { aplicaTema(t); try { localStorage.setItem("fin_settings", JSON.stringify(Object.assign(local(), { theme: t }))); } catch (e) {} }
+  function guardaLocal(x) { try { localStorage.setItem("fin_settings", JSON.stringify(Object.assign(local(), x))); } catch (e) {} }
+  function ponTema(t) { aplicaTema(t); guardaLocal({ theme: t }); }
 
   function datos(v) {
     const last = b => { const l = S.movs.filter(m => m.banco === b); return l.length ? `${l.length} movimientos, hasta el ${dLabel(l[0].fecha)}` : "Sin movimientos"; };
