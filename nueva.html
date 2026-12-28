@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://ehvjrjaxwutqiqmgfxfy.supabase.co; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f5c4d">
+<title>Mis Finanzas 2</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="nueva.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-title"><h1 id="title">Mis Finanzas</h1></div>
+</header>
+<main id="main"><div class="spinner"></div></main>
+<nav class="tabbar tabbar-3" id="tabs" hidden>
+  <button class="tab" data-view="resumen" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 20V10h3v10zm6.5 0V4h3v16zM17 20v-7h3v7z"/></svg><span>Resumen</span></button>
+  <button class="tab" data-view="movimientos" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg><span>Movimientos</span></button>
+  <button class="tab" data-view="datos" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11 4h2v8l3-3 1.4 1.4L12 15.8l-5.4-5.4L8 9l3 3zM5 18h14v2H5z"/></svg><span>Importar</span></button>
+</nav>
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head"><h2 id="sheetTitle"></h2><button class="icon-btn" data-close type="button" aria-label="Cerrar">✕</button></div>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="config-nube.js"></script>
+<script src="js/banco.js"></script>
+<script src="js/nube.js"></script>
+<script src="js/nueva.js"></script>
+</body>
+</html>

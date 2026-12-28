@@ -1,0 +1,13 @@
+.tabbar-3 { grid-template-columns: repeat(3, 1fr); }
+.catbar { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--border); text-align: left; cursor: pointer; padding: 10px 0; }
+.catbar:last-child { border-bottom: 0; }
+.orig { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.orig b { color: var(--text); font-size: 22px; display: block; }
+.radio { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; font-size: 14px; }
+.radio input { margin-top: 3px; }
+.split { display: grid; grid-template-columns: 1fr 96px 36px; gap: 8px; margin-bottom: 8px; }
+.split select, .split input { min-width: 0; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
+.drop { display: block; border: 2px dashed var(--border); border-radius: 14px; padding: 22px 14px; text-align: center; cursor: pointer; }
+.drop:focus-within { border-color: var(--brand); }
+.drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.month-switch .m small { display: block; font-size: 11.5px; font-weight: 400; color: var(--text-2); text-align: center; text-transform: none; }
