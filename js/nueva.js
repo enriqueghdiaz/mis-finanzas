@@ -140,6 +140,19 @@
     const T = totals(k), i = S.meses.indexOf(k), nom = catByName("Nómina");
     return T.t[nom && nom.id] || i < 1 ? { v: T.ing } : { v: totals(S.meses[i - 1]).ing, previsto: true };
   }
+  // Lo que queda por repartir entre partidas después de cobrar y apartar el ahorro. Negativo: se ha presupuestado de más
+  function porPresupuestar(k) {
+    const { de, by } = plan(k); if (!de || k < mesActual()) return null;
+    const ing = ingresosDe(k), objetivo = objetivoDe(k), total = r2(S.cats.filter(c => GASTO.includes(c.grupo)).reduce((a, c) => a + ((by[c.id] || {}).importe || 0), 0));
+    return { ing: ing.v, previsto: !!ing.previsto, objetivo, total, libre: r2(ing.v - objetivo - total) };
+  }
+  const libreTxt = n => n > 0.005 ? "Te queda por presupuestar" : n < -0.005 ? "Has presupuestado de más" : "Todo presupuestado";
+  function libreCard(L) {
+    if (!L) return "";
+    const n = L.libre, on = Math.abs(n) > 0.005;
+    return `<div class="card libre ${n < -0.005 ? "over" : ""}" id="libre"><div class="brow-top"><span class="name">${libreTxt(n)}</span><b class="num ${n < -0.005 ? "neg" : ""}">${on ? eur(Math.abs(n)) : "✓"}</b></div>
+      <p class="xsmall muted">Ingresos${L.previsto ? " previstos" : ""} ${eur(L.ing)}, menos ${eur(L.objetivo)} de ahorro y ${eur(L.total)} de presupuesto.${n < -0.005 ? " Baja alguna partida para llegar a tu ahorro." : n > 0.005 ? " Si no lo repartes, irá a tu ahorro." : ""}</p></div>`;
+  }
   function presupuesto(v) {
     if (!S.movs.length) { v.innerHTML = '<div class="card empty">Importa primero tus extractos.</div>'; return; }
     v.appendChild(monthSwitch());
@@ -177,6 +190,7 @@
       <div class="hero-row"><div><span>Presupuesto</span><b class="num">${eur(E.total)}</b></div><div><span>Gastado${T.dev ? ", sin lo devuelto" : ""}</span><b class="num">${eur(E.gastado - T.dev)}</b></div></div></div>
       <button class="card meta" id="aho" type="button"><span class="brow-top"><span class="name">Ahorro si cumples el presupuesto</span><b class="num ${E.nivel === "bajo" ? "neg" : ""}">${eur(E.ahorro)}</b></span>
         <span class="prog ${E.nivel === "bajo" ? "over" : E.nivel === "margen" ? "near" : ""}"><span style="width:${M.objetivo ? Math.min(100, Math.max(0, E.ahorro / M.objetivo * 100)) : 0}%"></span></span><span class="xsmall muted">${msg}${ing.previsto ? " Calculado con los ingresos del último mes, hasta que cobres." : ""}</span></button>
+      ${libreCard(porPresupuestar(S.mes))}
       ${suelto > 0.005 ? `<button class="counter-pill" id="efe" type="button"><span>Efectivo sin repartir</span><b>${eur(suelto)} ›</b></button>` : ""}
       ${GASTO.map(g => { const L = cats.filter(c => c.grupo === g && (pl[c.id] || Math.abs(gasto[c.id]) >= 0.005)); return L.length ? `<div class="card"><div class="card-head"><h3>${g}</h3><span class="xsmall muted num">${eur(L.reduce((a, c) => a + gasto[c.id], 0))} de ${eur(L.reduce((a, c) => a + pl[c.id], 0))}</span></div>${L.map(row).join("")}</div>` : ""; }).join("")}
       <button class="btn secondary" type="button" id="otra">Añadir otra categoría</button>
@@ -223,12 +237,16 @@
     const c = cat(id), mes = S.mes, { by } = plan(mes), b = by[id] || { importe: 0, nota: "", partes: [] };
     const L = b.partes.length ? b.partes.map(p => ({ n: p.n, e: p.e, anual: !!p.anual })) : [{ n: "", e: b.importe ? inp(b.importe) : "", anual: false }];
     openSheet(c.nombre, `<p class="small muted">Puedes escribir sumas y restas, como 60+30.</p><div id="lines"></div><button class="link" id="add" type="button">+ Añadir concepto</button>
-      <p class="mov-sum"><span>Total de ${mLabel(mes)}</span><b class="num" id="tot"></b></p>
+      <p class="mov-sum"><span>Total de ${mLabel(mes)}</span><b class="num" id="tot"></b></p><p class="small" id="lib" aria-live="polite"></p>
       <div class="field"><label for="bN">Comentario</label><textarea id="bN" rows="2" maxlength="300">${esc(b.nota)}</textarea></div>
       <fieldset style="border:0;padding:0;margin:0 0 14px"><legend class="small muted">¿Para cuándo?</legend><label class="radio"><input type="radio" name="per" value="mas" checked><span>${mLabel(mes)} y los meses siguientes</span></label><label class="radio"><input type="radio" name="per" value="uno"><span>Solo ${mLabel(mes)}</span></label></fieldset>
       <button class="btn" id="save" type="button">Guardar</button><button class="btn secondary" style="margin-top:10px" id="ver" type="button">Ver sus movimientos</button>`);
-    const val = l => l.e.trim() ? P.calc(l.e) : 0;
-    const total = () => { const t = L.reduce((a, l) => a + val(l), 0); $("#tot").textContent = isNaN(t) ? "Hay un importe que no se entiende" : eur(t); return r2(t); };
+    const val = l => l.e.trim() ? P.calc(l.e) : 0, lib = porPresupuestar(mes);
+    const total = () => {
+      const t = L.reduce((a, l) => a + val(l), 0), n = lib && r2(lib.libre + b.importe - t); $("#tot").textContent = isNaN(t) ? "Hay un importe que no se entiende" : eur(t);
+      $("#lib").textContent = !lib || isNaN(t) ? "" : libreTxt(n) + (Math.abs(n) > 0.005 ? `: ${eur(Math.abs(n))}` : "") + "."; $("#lib").className = "small " + (n < -0.005 ? "neg" : "muted");
+      return r2(t);
+    };
     const draw = () => {
       $("#lines").innerHTML = L.map((l, i) => `<div class="bline"><input placeholder="Concepto" maxlength="60" aria-label="Concepto ${i + 1}" value="${esc(l.n)}"><input inputmode="text" placeholder="0,00" aria-label="Importe ${i + 1}" value="${esc(l.e)}"><button class="icon-btn" type="button" aria-label="Quitar concepto ${i + 1}">✕</button>
         <label class="xsmall muted"><input type="checkbox" ${l.anual ? "checked" : ""}> Es la parte mensual de un recibo que no llega cada mes</label></div>`).join("");
@@ -473,6 +491,9 @@
     const efe = catByName("Efectivo"), suelto = efe ? r2(-(E.T.t[efe.id] || 0) - ((E.by[efe.id] || {}).importe || 0)) : 0;
     if (E.de && suelto > 0.005) out.push({ k: `efectivo|${E.k}`, t: `Tienes ${eur(suelto)} de efectivo sin repartir.`, ir: ver(efe.id) });
     const c = conn(), left = c && Math.floor((Date.parse(c.valida_hasta) - Date.now()) / 864e5);
+    const L = porPresupuestar(E.k), irP = () => enter("presupuesto", { mes: E.k });
+    if (L && L.libre < -0.5) out.push({ k: `demas|${E.k}|${L.libre}`, mal: true, t: `Has presupuestado ${eur(-L.libre)} de más para llegar a tu ahorro de ${eur(L.objetivo)}.`, ir: irP });
+    else if (L && L.libre > 0.5) out.push({ k: `libre|${E.k}|${L.libre}`, t: `Te quedan ${eur(L.libre)} por presupuestar este mes.`, ir: irP });
     if (c && left < 15) out.push({ k: `permiso|${c.valida_hasta}|${left < 0}`, mal: left < 0, t: left < 0 ? `El permiso de ${BANCO} ha caducado.` : `El permiso de ${BANCO} caduca en ${left} días.`, ir: () => enter("datos") });
     if (!S.sinHuchas) conSaldo().filter(h => h.tipo === "recibos" && h.estado === "activa").forEach(h => { const n = P.recibos(h, E.k, aportado(h.id, E.k)).list.find(r => r.k === E.k); if (n) out.push({ k: `recibo|${E.k}|${n.n}`, t: `Este mes llega «${n.n}», de ${eur(n.v)}. Sácalo de su hucha.`, ir: () => { enter("huchas"); verHucha(h.id); } }); });
     return out;

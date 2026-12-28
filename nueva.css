@@ -12,7 +12,9 @@
 .drop:focus-within { border-color: var(--brand); }
 .drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .month-switch .m small { display: block; font-size: 11.5px; font-weight: 400; color: var(--text-2); text-align: center; text-transform: none; }
-.bfoot { text-align: right; margin-top: 5px; }
+.bfoot { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; }
+.bfoot span:first-child { min-width: 0; }
+.bfoot .num:only-child { margin-left: auto; }
 .bfoot .num { white-space: nowrap; }
 .meta { display: block; width: 100%; text-align: left; cursor: pointer; }
 .meta .prog, .meta .prog span, .meta > .xsmall { display: block; }
@@ -56,3 +58,5 @@ button.dchip { padding: 8px 11px; font-size: 13px; cursor: pointer; color: var(-
 .avisof { display: flex; align-items: center; border-bottom: 1px solid var(--border); }
 .avisof .aviso { flex: 1; min-width: 0; padding: 12px 0; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }
 .avisof + .link { margin-top: 12px; }
+.libre p { margin: 6px 0 0; }
+.libre.over { background: var(--neg-soft); }
