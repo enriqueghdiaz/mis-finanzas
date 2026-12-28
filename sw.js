@@ -1,6 +1,6 @@
 // Service worker: guarda la app para que abra al instante y sin conexión.
 // Tus datos NO pasan por aquí (van directos a Supabase o, en la versión antigua, a Microsoft).
-const CACHE = "mis-finanzas-v23";
+const CACHE = "mis-finanzas-v24";
 const SHELL = ["./", "index.html", "style.css", "config.js", "manifest.webmanifest",
   "js/auth.js", "js/excel.js", "js/demo.js", "js/charts.js", "js/app.js",
   "antigua.html", "nueva.css", "config-nube.js", "js/banco.js", "js/presupuesto.js", "js/analisis.js", "js/nube.js", "js/nueva.js", "js/retorno.js",

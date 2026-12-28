@@ -104,13 +104,12 @@
     $("#ana").onclick = () => enter("analisis");
     v.appendChild(monthSwitch());
     const T = totals(S.mes), prev = S.meses.slice(0, S.meses.indexOf(S.mes)).slice(-3).map(totals), neto = T.ing + T.gas + T.dev;
-    const rev = S.movs.filter(m => m.confianza === "revisar").length, sal = B.saldoCuenta(S.movs.filter(m => m.banco === BANCO));
+    const rev = S.movs.filter(m => m.confianza === "revisar").length, sal = B.saldoCuenta(S.movs.filter(m => m.banco === BANCO)), nm = mLabel(S.mes).replace(/ .*/, "").toLowerCase();
     const spend = S.cats.filter(c => GASTO.includes(c.grupo)).map(c => ({ c, v: -(T.t[c.id] || 0), avg: prev.length ? -prev.reduce((a, p) => a + (p.t[c.id] || 0), 0) / prev.length : null })).filter(x => Math.abs(x.v) >= 0.005 || (x.avg || 0) >= 1).sort((a, b) => b.v - a.v);
     const max = Math.max(1, ...spend.map(x => Math.max(x.v, x.avg || 0)));
-    v.insertAdjacentHTML("beforeend", `<div class="card hero"><div class="label">Ingresos menos gastos del mes</div><div class="big num">${eur(neto)}</div>
-      <div class="hero-row"><div><span>Ingresos</span><b class="num">${eur(T.ing)}</b></div><div><span>Gastos</span><b class="num">${eur(-T.gas)}</b></div></div>
+    v.insertAdjacentHTML("beforeend", `<div class="card hero" id="saldo">${S.mes === mesActual() && sal ? `<div class="label">Saldo en ${BANCO}</div><div class="big num">${eur(sal.v)}</div><div class="small" style="margin-bottom:14px">Según tu banco, a ${dLabel(sal.fecha)}</div>` : `<div class="label">${S.mes === mesActual() ? "Ingresos menos gastos" : neto < 0 ? "Gastaste más de lo que ingresaste" : "Te sobró de lo que ingresaste"}</div><div class="big num">${eur(S.mes === mesActual() ? neto : Math.abs(neto))}</div>`}
+      <div class="hero-row"><div><span>Ingresos de ${nm}</span><b class="num">${eur(T.ing)}</b></div><div><span>Gastos de ${nm}</span><b class="num">${eur(-T.gas)}</b></div></div>
       ${T.dev ? `<div class="small" style="margin-top:8px">Te han devuelto ${eur(T.dev)}</div>` : ""}</div>
-      ${S.mes === mesActual() && sal ? `<div class="card" id="saldo"><div class="brow-top"><span class="name">Saldo en ${BANCO}</span><b class="num">${eur(sal.v)}</b></div><p class="xsmall muted">Según el banco, con movimientos hasta el ${dLabel(sal.fecha)}. No coincide con ingresos menos gastos porque incluye lo que ya tenías y tus traspasos, y no cuenta Edenred.</p></div>` : ""}
       ${rev ? `<button class="counter-pill" id="rev" type="button"><span>Movimientos por revisar</span><b>${rev} ›</b></button>` : ""}
       <div class="card"><div class="card-head"><h3>En qué se ha ido</h3>${prev.length ? '<span class="xsmall muted">media de los meses anteriores</span>' : ""}</div>${spend.map(x => `<button class="catbar" type="button" data-c="${x.c.id}"><div class="brow-top"><span class="name">${ICON[x.c.nombre] || "•"} ${esc(x.c.nombre)}</span><span class="vals num"><b>${eur(x.v)}</b>${x.avg != null ? ` · ${eur(x.avg)}` : ""}</span></div><div class="prog"><div style="width:${Math.max(0, x.v / max * 100)}%"></div></div></button>`).join("") || '<div class="empty">Sin gastos este mes.</div>'}</div>
       <p class="xsmall muted">Los traspasos entre tus cuentas no cuentan como ingreso ni como gasto.</p>`);
