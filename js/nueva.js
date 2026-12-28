@@ -76,7 +76,7 @@
   }
 
   function login(msg) {
-    $("#tabs").hidden = true; $("#title").textContent = "Mis Finanzas"; closeSheet();
+    $("#tabs").hidden = true; $("#title").textContent = "Mis Finanzas"; inicio();
     $("#main").innerHTML = `<div class="view"><div class="login-hero"><img class="logo" src="icons/icon-192.png" alt=""><h2>Entra en tu cuenta</h2><p class="muted">Usa el correo y la contraseña del usuario que creaste en Supabase.</p></div>
       <form class="card" id="lf"><div class="field"><label for="em">Correo</label><input id="em" type="email" autocomplete="username" required></div>
       <div class="field"><label for="pw">Contraseña</label><input id="pw" type="password" autocomplete="current-password" required></div>
@@ -101,7 +101,7 @@
     v.insertAdjacentHTML("beforeend", '<button class="btn" type="button" id="nuevo">Añadir a mano</button>');
     const nAv = avisos().length;
     v.insertAdjacentHTML("beforeend", `<button class="counter-pill" id="ana" type="button"><span>Análisis, avisos y simulador</span><b>${nAv ? (nAv === 1 ? "1 aviso" : nAv + " avisos") : ""} ›</b></button>`);
-    $("#ana").onclick = () => go("analisis");
+    $("#ana").onclick = () => enter("analisis");
     v.appendChild(monthSwitch());
     const T = totals(S.mes), prev = S.meses.slice(0, S.meses.indexOf(S.mes)).slice(-3).map(totals), neto = T.ing + T.gas + T.dev;
     const rev = S.movs.filter(m => m.confianza === "revisar").length;
@@ -114,10 +114,10 @@
       <div class="card"><div class="card-head"><h3>En qué se ha ido</h3>${prev.length ? '<span class="xsmall muted">media de los meses anteriores</span>' : ""}</div>${spend.map(x => `<button class="catbar" type="button" data-c="${x.c.id}"><div class="brow-top"><span class="name">${ICON[x.c.nombre] || "•"} ${esc(x.c.nombre)}</span><span class="vals num"><b>${eur(x.v)}</b>${x.avg != null ? ` · ${eur(x.avg)}` : ""}</span></div><div class="prog"><div style="width:${Math.max(0, x.v / max * 100)}%"></div></div></button>`).join("") || '<div class="empty">Sin gastos este mes.</div>'}</div>
       <p class="xsmall muted">Los traspasos entre tus cuentas no cuentan como ingreso ni como gasto.</p>`);
     const nd = S.movs.filter(sinUnir).length;
-    if (nd) { $(".hero", v).insertAdjacentHTML("afterend", `<button class="counter-pill" id="dev" type="button"><span>Devoluciones sin unir a su gasto</span><b>${nd} ›</b></button>`); $("#dev").onclick = () => { S.f = { q: "", cat: "", banco: "", rev: false, dev: true, limit: 80 }; go("movimientos"); }; }
+    if (nd) { $(".hero", v).insertAdjacentHTML("afterend", `<button class="counter-pill" id="dev" type="button"><span>Devoluciones sin unir a su gasto</span><b>${nd} ›</b></button>`); $("#dev").onclick = () => { enter("movimientos", { f: { dev: true } }); }; }
     $("#nuevo").onclick = () => nuevoMov();
-    if (rev) $("#rev").onclick = () => { S.f = { q: "", cat: "", banco: "", rev: true, limit: 80 }; go("movimientos"); };
-    $$(".catbar", v).forEach(b => b.onclick = () => { S.f = { q: "", cat: b.dataset.c, banco: "", rev: false, limit: 80 }; go("movimientos"); });
+    if (rev) $("#rev").onclick = () => { enter("movimientos", { f: { rev: true } }); };
+    $$(".catbar", v).forEach(b => b.onclick = () => { enter("movimientos", { f: { cat: b.dataset.c } }); });
   }
 
   // ── Presupuesto ───────────────────────────────────────────
@@ -183,7 +183,7 @@
       <button class="btn secondary" type="button" id="otra">Añadir otra categoría</button>
       <p class="xsmall muted">${guardar ? `De tu presupuesto, ${eur(guardar)} van a la hucha de recibos y ya no cuentan en lo que te queda. ` : ""}${Object.keys(cub).length ? "Lo que han pagado tus huchas no resta. " : ""}${de === S.mes ? "" : `Usa el presupuesto de ${mLabel(de)}. `}Al cambiar una partida eliges si vale solo para este mes o también para los siguientes.</p>`);
     $("#aho").onclick = editGoal;
-    if ($("#efe")) $("#efe").onclick = () => { S.f = { q: "", cat: efe.id, banco: "", rev: false, limit: 80 }; go("movimientos"); };
+    if ($("#efe")) $("#efe").onclick = () => { enter("movimientos", { f: { cat: efe.id } }); };
     $$(".catbar", v).forEach(b => b.onclick = () => editBudget(b.dataset.c));
     $("#otra").onclick = () => {
       const L = cats.filter(c => !$(`.catbar[data-c="${c.id}"]`, v));
@@ -206,7 +206,7 @@
       <p class="xsmall muted">Los meses que faltan cuentan con los ingresos de ahora. Los recibos 🧾 se pagan con su hucha. Toca un mes para abrirlo.</p>
       ${R.map(m => `<button class="catbar" type="button" data-m="${m.k}"><div class="brow-top"><span class="name">${mLabel(m.k).replace(/ .*/, "").replace(/^./, c => c.toUpperCase())}</span><span class="vals num">${m.de ? `Gastos <b>${eur(m.tot)}</b>` : "Sin presupuesto"}</span></div>${m.de ? `<div class="bfoot"><span class="xsmall muted">${m.pas ? `Gastado ${eur(-m.T.gas - m.T.dev)}` : `Ahorro ${eur(m.aho)}`}</span><span class="xsmall num ${m.libre < -0.5 ? "neg" : "muted"}">${m.pas ? `Diferencia ${eur(m.libre)}` : m.libre < -0.5 ? "Faltan " + eur(-m.libre) : m.libre > 0.5 ? "Sobran " + eur(m.libre) : "Cuadra"}</span></div>` : ""}${m.rec.length ? `<div class="xsmall recs">🧾 ${esc(recTxt(m.rec))}</div>` : ""}</button>`).join("")}
       ${P12.length ? `<h3 class="small" style="margin-top:16px">Por categoría</h3><div class="scrollx"><table class="table"><thead><tr><th>Categoría</th><th>Año</th>${P12.map(m => `<th>${MES[+m.k.slice(5) - 1].slice(0, 3)}</th>`).join("")}</tr></thead><tbody>${cats.filter(c => P12.some(m => (m.by[c.id] || {}).importe)).map(c => `<tr><td>${esc(c.nombre)}</td><td class="num"><b>${eur(sum(m => (m.by[c.id] || {}).importe || 0))}</b></td>${P12.map(m => `<td class="num">${eur((m.by[c.id] || {}).importe || 0)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}`);
-    $$("#sheetBody [data-m]").forEach(b => b.onclick = () => { S.mes = b.dataset.m; closeSheet(); render(); window.scrollTo(0, 0); });
+    $$("#sheetBody [data-m]").forEach(b => b.onclick = () => { enter("presupuesto", { mes: b.dataset.m }, () => anual(y)); });
   }
   function editGoal() {
     const M = metas();
@@ -242,7 +242,7 @@
     };
     draw();
     $("#add").onclick = () => { L.push({ n: "", e: "", anual: false }); draw(); };
-    $("#ver").onclick = () => { hideSheet(); history.replaceState(null, ""); S.f = { q: "", cat: id, banco: "", rev: false, limit: 80 }; go("movimientos"); };
+    $("#ver").onclick = () => enter("movimientos", { f: { cat: id } }, () => editBudget(id));
     $("#save").onclick = () => busy($("#save"), async () => {
       const t = total();
       if (!(t >= 0)) throw new Error("Revisa los importes: usa números, sumas o restas.");
@@ -465,18 +465,26 @@
     return { k, de, by, T, fin, r: A.ritmo(partidas.filter(p => p.plan > 0 || p.gasto > 0), ini, fin, today()) };
   }
   // Cada aviso: gravedad (mal, ojo), texto y, si se puede, adónde ir
-  function avisos() {
+  function todosAvisos() {
     if (!S.movs.length) return [];
-    const out = [], E = estadoMes(), ver = id => () => { S.mes = E.k; S.f = { q: "", cat: id, banco: "", rev: false, limit: 80 }; go("movimientos"); }, busca = m => () => { S.mes = B.periodOf({ banco: BANCO, fecha: m.fecha }, S.per); S.f = { q: m.quien, cat: "", banco: "", rev: false, limit: 80 }; go("movimientos"); };
-    if (E.de) E.r.deprisa.forEach(p => out.push(p.pasado ? { mal: true, t: `${p.nombre}: te has pasado ${eur(p.pasado)}.`, ir: ver(p.id) } : { t: `${p.nombre}: has usado el ${pct(p.usado)} y queda el ${pct(1 - E.r.avance)} del mes.`, ir: ver(p.id) }));
-    A.repetidos(S.movs, today()).forEach(x => out.push({ mal: true, t: `${x.quien}: ${x.veces} cobros el ${dLabel(x.fecha)}, ${eur(x.total)} en total. Comprueba que son correctos.`, ir: busca(x) }));
-    A.recurrentes(S.movs, today()).filter(x => x.sube).forEach(x => out.push({ t: `${x.quien} ha subido ${eur(x.sube)}: ahora pagas ${eur(x.v)}.`, ir: busca({ quien: x.quien, fecha: x.ultimo }) }));
+    const out = [], E = estadoMes(), ver = id => () => enter("movimientos", { mes: E.k, f: { cat: id } }), busca = m => () => enter("movimientos", { mes: B.periodOf({ banco: BANCO, fecha: m.fecha }, S.per), f: { q: m.quien } });
+    if (E.de) E.r.deprisa.forEach(p => out.push(p.pasado ? { k: `pasado|${E.k}|${p.id}`, mal: true, t: `${p.nombre}: te has pasado ${eur(p.pasado)}.`, ir: ver(p.id) } : { k: `ritmo|${E.k}|${p.id}`, t: `${p.nombre}: has usado el ${pct(p.usado)} y queda el ${pct(1 - E.r.avance)} del mes.`, ir: ver(p.id) }));
+    A.repetidos(S.movs, today()).forEach(x => out.push({ k: `repetido|${A.comercio(x.quien)}|${x.fecha}`, mal: true, t: `${x.quien}: ${x.veces} cobros el ${dLabel(x.fecha)}, ${eur(x.total)} en total. Comprueba que son correctos.`, ir: busca(x) }));
+    A.recurrentes(S.movs, today()).filter(x => x.sube).forEach(x => out.push({ k: `sube|${A.comercio(x.quien)}|${x.ultimo}`, t: `${x.quien} ha subido ${eur(x.sube)}: ahora pagas ${eur(x.v)}.`, ir: busca({ quien: x.quien, fecha: x.ultimo }) }));
     const efe = catByName("Efectivo"), suelto = efe ? r2(-(E.T.t[efe.id] || 0) - ((E.by[efe.id] || {}).importe || 0)) : 0;
-    if (E.de && suelto > 0.005) out.push({ t: `Tienes ${eur(suelto)} de efectivo sin repartir.`, ir: ver(efe.id) });
+    if (E.de && suelto > 0.005) out.push({ k: `efectivo|${E.k}`, t: `Tienes ${eur(suelto)} de efectivo sin repartir.`, ir: ver(efe.id) });
     const c = conn(), left = c && Math.floor((Date.parse(c.valida_hasta) - Date.now()) / 864e5);
-    if (c && left < 15) out.push({ mal: left < 0, t: left < 0 ? `El permiso de ${BANCO} ha caducado.` : `El permiso de ${BANCO} caduca en ${left} días.`, ir: () => go("datos") });
-    if (!S.sinHuchas) conSaldo().filter(h => h.tipo === "recibos" && h.estado === "activa").forEach(h => { const n = P.recibos(h, E.k, aportado(h.id, E.k)).list.find(r => r.k === E.k); if (n) out.push({ t: `Este mes llega «${n.n}», de ${eur(n.v)}. Sácalo de su hucha.`, ir: () => { go("huchas"); verHucha(h.id); } }); });
+    if (c && left < 15) out.push({ k: `permiso|${c.valida_hasta}|${left < 0}`, mal: left < 0, t: left < 0 ? `El permiso de ${BANCO} ha caducado.` : `El permiso de ${BANCO} caduca en ${left} días.`, ir: () => enter("datos") });
+    if (!S.sinHuchas) conSaldo().filter(h => h.tipo === "recibos" && h.estado === "activa").forEach(h => { const n = P.recibos(h, E.k, aportado(h.id, E.k)).list.find(r => r.k === E.k); if (n) out.push({ k: `recibo|${E.k}|${n.n}`, t: `Este mes llega «${n.n}», de ${eur(n.v)}. Sácalo de su hucha.`, ir: () => { enter("huchas"); verHucha(h.id); } }); });
     return out;
+  }
+
+  const quitados = () => S.ajustes.avisosQuitados || [], avisos = () => { const q = quitados(); return todosAvisos().filter(a => !q.includes(a.k)); };
+  // Se guarda qué avisos se han quitado. Si la situación cambia (otro mes, otro cobro, pasarse del todo), el aviso es nuevo y vuelve a salir
+  async function quitarAvisos(claves) {
+    const vivos = todosAvisos().map(a => a.k);
+    await N.upsert("ajustes", { datos: Object.assign({}, S.ajustes, { avisosQuitados: claves.length ? Array.from(new Set(quitados().filter(k => vivos.includes(k)).concat(claves))) : [] }) }, "user_id");
+    await saved(claves.length ? (claves.length === 1 ? "Aviso quitado" : "Avisos quitados") : "Avisos recuperados");
   }
 
   function analisis(v) {
@@ -484,9 +492,9 @@
     const cerr = H.filter(h => h.k !== E.k).slice(-6), media = cerr.length ? cerr.reduce((a, h) => a + h.gas, 0) / cerr.length : 0, max = Math.max(1, ...H.map(h => h.gas)), rec = A.recurrentes(S.movs, today());
     // Dónde se aleja más el presupuesto de lo que gastas normalmente
     const prev = cerr.map(h => totals(h.k)), cons = !E.de || !prev.length ? [] : S.cats.filter(c => variable(c) && c.nombre !== "Efectivo").map(c => ({ n: c.nombre, m: -prev.reduce((a, p) => a + (p.t[c.id] || 0), 0) / prev.length, p: (E.by[c.id] || {}).importe || 0 })).filter(x => x.p > 0 && x.m - x.p > 15 && x.m > x.p * 1.15).sort((a, b) => (b.m - b.p) - (a.m - a.p)).slice(0, 3);
-    v.innerHTML = `<button class="link" type="button" id="volver">‹ Volver al resumen</button>
-      ${E.de ? `<div class="card hero"><div class="label">Puedes gastar al día</div><div class="big num">${eur(E.r.alDia)}</div><div class="small">Quedan ${eur(E.r.libre)} en tus gastos variables y ${E.r.quedan} días hasta el ${dLabel(E.fin)}, cuando sueles cobrar.</div></div>` : ""}
-      <div class="card"><h3>Avisos</h3>${AV.map((a, i) => `<button class="catbar aviso" type="button" data-a="${i}"><span class="i ${a.mal ? "neg" : ""}" aria-hidden="true">${a.mal ? "!" : "•"}</span><span>${esc(a.t)}</span><span aria-hidden="true">›</span></button>`).join("") || '<p class="small muted">Nada que revisar.</p>'}</div>
+    const ocultos = todosAvisos().length - AV.length;
+    v.innerHTML = `${E.de ? `<div class="card hero"><div class="label">Puedes gastar al día</div><div class="big num">${eur(E.r.alDia)}</div><div class="small">Quedan ${eur(E.r.libre)} en tus gastos variables y ${E.r.quedan} días hasta el ${dLabel(E.fin)}, cuando sueles cobrar.</div></div>` : ""}
+      <div class="card"><div class="card-head"><h3>Avisos</h3>${AV.length ? '<button class="link" type="button" id="limpiar">Limpiar avisos</button>' : ""}</div>${AV.map((a, i) => `<div class="avisof"><button class="aviso" type="button" data-a="${i}"><span class="i ${a.mal ? "neg" : ""}" aria-hidden="true">${a.mal ? "!" : "•"}</span><span>${esc(a.t)}</span><span aria-hidden="true">›</span></button><button class="icon-btn" type="button" data-x="${i}" aria-label="Quitar este aviso">✕</button></div>`).join("") || '<p class="small muted">Nada que revisar.</p>'}${ocultos > 0 ? `<button class="link" type="button" id="ocultos">Volver a mostrar ${ocultos === 1 ? "el aviso quitado" : `los ${ocultos} quitados`}</button>` : ""}</div>
       ${cons.length ? `<div class="card"><h3>Dónde te costará más cumplir</h3>${cons.map(x => `<p class="small"><b>${esc(x.n)}:</b> gastas ${eur(x.m)} de media y has puesto ${eur(x.p)}. Tendrías que bajar un ${pct(1 - x.p / x.m)}.</p>`).join("")}</div>` : ""}
       <div class="card"><h3>Gasto de cada mes</h3><p class="small muted" id="cSel" aria-live="polite"></p>
         <div class="cols" role="group" aria-label="Gasto de cada mes">${H.map((h, i) => `<button type="button" data-i="${i}" aria-label="${mLabel(h.k)}: ${eur(h.gas)}"><span class="col"><span style="height:${h.gas / max * 100}%"></span></span><span class="xsmall">${MES[+h.k.slice(5) - 1].slice(0, 3)}</span></button>`).join("")}</div>
@@ -494,7 +502,9 @@
         ${media ? `<p class="xsmall muted">Media de los últimos ${cerr.length} meses cerrados: ${eur(media)}. Descuenta lo que te han devuelto.</p>` : ""}</div>
       <div class="card"><div class="card-head"><h3>Pagos que se repiten</h3><span class="xsmall muted num">${eur(rec.reduce((a, x) => a + x.v, 0))} al mes</span></div>${rec.map(x => `<div class="rline"><span>${esc(x.quien)}<small class="muted">Último: ${dLabel(x.ultimo)}${x.sube ? ` · ha subido ${eur(x.sube)}` : ""}</small></span><b class="num">${eur(x.v)}</b></div>`).join("") || '<p class="small muted">No se ha encontrado ninguno.</p>'}<p class="xsmall muted">Solo los que se cargan en ${BANCO}. Lo que pagas en efectivo no aparece.</p></div>
       <div class="card"><h3>¿Y si compro…?</h3><p class="small muted">Prueba una compra grande y mira cómo cambian tu ahorro y las fechas de tus huchas. No se guarda nada.</p><button class="btn" type="button" id="sim">Abrir el simulador</button></div>`;
-    $("#volver").onclick = () => go("resumen");
+    if ($("#limpiar")) $("#limpiar").onclick = () => busy($("#limpiar"), () => quitarAvisos(AV.map(a => a.k)));
+    if ($("#ocultos")) $("#ocultos").onclick = () => busy($("#ocultos"), () => quitarAvisos([]));
+    $$("[data-x]", v).forEach(b => b.onclick = () => busy(b, () => quitarAvisos([AV[b.dataset.x].k])));
     $$("[data-a]", v).forEach(b => b.onclick = AV[b.dataset.a].ir);
     const pick = i => { $$(".cols button", v).forEach((b, j) => b.setAttribute("aria-pressed", j === i)); const h = H[i]; $("#cSel").innerHTML = `<b class="num" style="color:var(--text)">${eur(h.gas)}</b> en ${mLabel(h.k)}${h.k === E.k ? ", hasta hoy" : ""}`; };
     $$(".cols button", v).forEach((b, i) => { b.onclick = () => pick(i); b.onmouseenter = () => pick(i); b.onfocus = () => pick(i); }); pick(H.length - 1);
@@ -792,19 +802,52 @@
     a.download = `mis-finanzas-${today()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
 
-  // ── Ventana y botón atrás ─────────────────────────────────
-  let back = null;
-  function openSheet(t, html) {
-    const was = !$("#sheet").hidden; if (!was) back = document.activeElement; // una ventana puede abrir otra
-    $("#sheetTitle").textContent = t; $("#sheetBody").innerHTML = html; $("#sheet").hidden = false;
-    document.body.classList.add("sheet-open"); if (!was) history.pushState({ sheet: 1 }, ""); $("#sheet .icon-btn").focus();
+  // ── Ventanas y volver atrás ───────────────────────────────
+  // Cada pantalla o ventana que se abre es una capa. Volver (botón de la app o del móvil) quita la última.
+  const capas = []; let foco = null, enHistorial = 0, moviendo = false;
+  // El historial del navegador lleva una entrada por capa, para que el botón atrás del móvil haga lo mismo
+  function cuadrar() {
+    if (moviendo) return;
+    while (enHistorial < capas.length) history.pushState({ capa: ++enHistorial }, "");
+    if (enHistorial > capas.length) { moviendo = true; history.go(capas.length - enHistorial); }
   }
-  function hideSheet() { $("#sheet").hidden = true; document.body.classList.remove("sheet-open"); if (back && back.isConnected) back.focus(); }
-  function closeSheet() { if ($("#sheet").hidden) return; hideSheet(); if (history.state && history.state.sheet) history.back(); }
-  window.addEventListener("popstate", () => { if (!$("#sheet").hidden) hideSheet(); });
+  window.addEventListener("popstate", e => {
+    enHistorial = Math.min((e.state && e.state.capa) || 0, Math.max(enHistorial, capas.length));
+    if (moviendo) moviendo = false; else while (capas.length > enHistorial) capas.pop().deshacer();
+    cuadrar(); botones();
+  });
+  function atras() { if (!capas.length) return; capas.pop().deshacer(); cuadrar(); botones(); }
+  function botones() {
+    $("#atras").hidden = !capas.some(c => c.tipo === "vista") || $("#tabs").hidden;
+    $("#atrasV").hidden = capas.filter(c => c.tipo === "ventana").length < 2;
+  }
+  // Abre una pantalla de detalle. «reabrir» vuelve a mostrar la ventana desde la que se entró
+  function enter(view, { mes, f } = {}, reabrir) {
+    quitarVentanas();
+    const antes = { view: S.view, mes: S.mes, f: Object.assign({}, S.f), y: window.scrollY };
+    capas.push({ tipo: "vista", deshacer() { hideSheet(); S.view = antes.view; S.mes = antes.mes; S.f = antes.f; render(); window.scrollTo(0, antes.y); if (reabrir) reabrir(); } });
+    if (mes) S.mes = mes;
+    S.f = Object.assign({ q: "", cat: "", banco: "", rev: false, limit: 80 }, f);
+    go(view); cuadrar(); botones();
+  }
+  function openSheet(t, html) {
+    const body = $("#sheetBody"), was = !$("#sheet").hidden;
+    if (was) { // una ventana puede abrir otra: se guarda la de debajo tal como estaba
+      const titulo = $("#sheetTitle").textContent, nodos = Array.from(body.childNodes), y = $(".sheet-panel").scrollTop;
+      capas.push({ tipo: "ventana", deshacer() { $("#sheetTitle").textContent = titulo; body.replaceChildren(...nodos); $(".sheet-panel").scrollTop = y; } });
+      body.replaceChildren();
+    } else { foco = document.activeElement; capas.push({ tipo: "ventana", deshacer: hideSheet }); }
+    $("#sheetTitle").textContent = t; body.innerHTML = html; $("#sheet").hidden = false; $(".sheet-panel").scrollTop = 0;
+    document.body.classList.add("sheet-open"); cuadrar(); botones(); $("#sheet .icon-btn[data-close]").focus();
+  }
+  function hideSheet() { if ($("#sheet").hidden) return; $("#sheet").hidden = true; document.body.classList.remove("sheet-open"); if (foco && foco.isConnected) foco.focus(); }
+  function quitarVentanas() { while (capas.length && capas[capas.length - 1].tipo === "ventana") capas.pop(); hideSheet(); }
+  function closeSheet() { quitarVentanas(); cuadrar(); botones(); }
+  function inicio() { capas.length = 0; hideSheet(); cuadrar(); botones(); }
   $$("[data-close]").forEach(b => b.onclick = closeSheet);
-  document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
-  $$("#tabs .tab").forEach(b => b.onclick = () => { S.f = { q: "", cat: "", banco: "", rev: false, limit: 80 }; go(b.dataset.view); });
+  $("#atras").onclick = atras; $("#atrasV").onclick = atras;
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sheet").hidden) atras(); });
+  $$("#tabs .tab").forEach(b => b.onclick = () => { inicio(); S.f = { q: "", cat: "", banco: "", rev: false, limit: 80 }; go(b.dataset.view); });
 
   // Vuelta del banco: ?code=…&state=eb-… (o ?error=…). Se quita de la dirección en cuanto se lee.
   const qs = new URLSearchParams(location.search);

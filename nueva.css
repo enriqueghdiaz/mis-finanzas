@@ -51,3 +51,9 @@ button.dchip { padding: 8px 11px; font-size: 13px; cursor: pointer; color: var(-
 .scrollx { overflow-x: auto; }
 .scrollx td, .scrollx th { white-space: nowrap; padding: 8px; }
 .recs { margin-top: 5px; color: var(--text-2); overflow-wrap: anywhere; }
+.sheet-t { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#atras, #atrasV { font-size: 26px; line-height: 1; }
+#atras[hidden], #atrasV[hidden] { display: none; }
+.avisof { display: flex; align-items: center; border-bottom: 1px solid var(--border); }
+.avisof .aviso { flex: 1; min-width: 0; padding: 12px 0; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }
+.avisof + .link { margin-top: 12px; }
