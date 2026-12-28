@@ -37,3 +37,17 @@ button.dchip { padding: 8px 11px; font-size: 13px; cursor: pointer; color: var(-
 .bline .two { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .bline .two select { min-width: 0; padding: 9px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
 #rAviso[hidden], #tMeta[hidden], #tRec[hidden], #fA[hidden] { display: none; }
+.aviso { display: flex; gap: 10px; align-items: baseline; font-size: 14px; }
+.aviso span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.aviso .i { width: 10px; font-weight: 700; text-align: center; }
+.cols { display: flex; gap: 2px; height: 150px; margin: 10px 0; border-bottom: 0; }
+.cols button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; background: none; border: 0; color: var(--text-2); cursor: pointer; }
+.cols .col { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--border); }
+.cols .col span { display: block; width: min(24px, 70%); min-height: 1px; border-radius: 4px 4px 0 0; background: var(--muted-mark); }
+.cols [aria-pressed="true"] .col span { background: var(--brand); }
+.cols [aria-pressed="true"] { color: var(--text); font-weight: 600; }
+.two2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.two2 input { min-width: 0; width: 100%; }
+.scrollx { overflow-x: auto; }
+.scrollx td, .scrollx th { white-space: nowrap; padding: 8px; }
+.recs { margin-top: 5px; color: var(--text-2); overflow-wrap: anywhere; }

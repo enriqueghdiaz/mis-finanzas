@@ -36,3 +36,15 @@ test("cierre de mes: primero hasta el tope y después a la otra hucha", () => {
   assert.deepEqual(P.cierre(150, 1800, 2400), [150, 0]); assert.deepEqual(P.cierre(150, 2350, 2400), [50, 100]);
   assert.deepEqual(P.cierre(150, 3000, 2400), [0, 150]); assert.deepEqual(P.cierre(-20, 0, 2400), [0, 0]);
 });
+test("cambiar un presupuesto solo un mes o en adelante", () => {
+  const f = (mes, id, importe) => ({ mes: mes + "-01", categoria_id: id, importe, nota: "", desglose: [] }), base = [f("2027-01", "a", 10), f("2027-01", "b", 20)], n = importe => ({ importe, nota: "", desglose: [] });
+  const guarda = (rows, out) => rows.filter(r => !out.some(o => o.mes === r.mes && o.categoria_id === r.categoria_id)).concat(out), v = (rows, k, id) => P.vigente(rows, k).filas.find(r => r.categoria_id === id).importe;
+  const uno = guarda(base, P.cambiar(base, "2027-06", "a", n(99), true));
+  assert.deepEqual(["2027-05", "2027-06", "2027-07"].map(k => v(uno, k, "a")), [10, 99, 10]); assert.equal(v(uno, "2027-06", "b"), 20);
+  const dos = guarda(uno, P.cambiar(uno, "2027-03", "a", n(15), false));
+  assert.deepEqual(["2027-02", "2027-03", "2027-05", "2027-06", "2027-07"].map(k => v(dos, k, "a")), [10, 15, 15, 99, 15]);
+  const tres = guarda(dos, P.cambiar(dos, "2027-01", "c", n(5), false)); assert.equal(v(tres, "2027-08", "c"), 5);
+});
+test("ahorro con subida trimestral", () => {
+  const o = { ahorro: 600, subida: 50, desde: "2027-01" }; assert.deepEqual(["2027-01", "2027-03", "2027-04", "2027-12", "2028-01"].map(k => P.ahorroDe(k, o)), [600, 600, 650, 750, 800]);
+});

@@ -45,14 +45,35 @@
     return { out, sobra: left };
   }
 
+  // Ahorro previsto de un mes: la subida se suma en cada enero, abril, julio y octubre posterior a «desde»
+  function ahorroDe(k, { ahorro, subida = 0, desde }) {
+    let a = ahorro; for (let q = mesMas(desde, 1); q <= k; q = mesMas(q, 1)) if ((+q.slice(5) - 1) % 3 === 0) a += subida;
+    return a;
+  }
+
+  // Filas que hay que guardar al cambiar una categoría en un mes.
+  // soloEste: el mes siguiente recupera lo de antes. Si no, el cambio llega a los meses posteriores que seguían con el valor anterior.
+  function cambiar(rows, mes, id, nuevo, soloEste) {
+    const f = r => ({ importe: +r.importe, nota: r.nota || "", desglose: r.desglose || [] }), igual = (a, b) => JSON.stringify(f(a)) === JSON.stringify(f(b));
+    const { de, filas } = vigente(rows, mes), vacio = { importe: 0, nota: "", desglose: [] }, viejo = filas.find(r => r.categoria_id === id) || vacio, out = [];
+    const copia = (k, cambio) => { filas.filter(r => r.categoria_id !== id).forEach(r => out.push({ mes: k + "-01", categoria_id: r.categoria_id, ...f(r) })); out.push({ mes: k + "-01", categoria_id: id, ...f(cambio) }); };
+    if (de === mes) out.push({ mes: mes + "-01", categoria_id: id, ...f(nuevo) }); else copia(mes, nuevo);
+    if (soloEste) { const sig = mesMas(mes, 1); if (vigente(rows, sig).de !== sig) copia(sig, viejo); }
+    else new Set(rows.map(r => r.mes.slice(0, 7)).filter(k => k > mes)).forEach(k => {
+      const r = rows.find(r => r.mes.slice(0, 7) === k && r.categoria_id === id) || vacio;
+      if (igual(r, viejo)) out.push({ mes: k + "-01", categoria_id: id, ...f(nuevo) });
+    });
+    return out;
+  }
+
   // Mes en que cada hucha llega a su objetivo si se cumple el plan. La subida se aplica cada enero, abril, julio y octubre
-  function simular(huchas, { ahorro, subida = 0, desde, meses = 240 }) {
+  function simular(huchas, { ahorro, subida = 0, desde, meses = 240, cambio = () => 0 }) {
     const hs = huchas.map(h => Object.assign({}, h)), fin = {};
     let a = ahorro;
     hs.forEach(h => { if (h.objetivo > 0 && h.saldo >= h.objetivo - 0.005) fin[h.id] = "ya"; });
     for (let i = 0, k = desde; i < meses; i++, k = mesMas(k, 1)) {
       if (i && (+k.slice(5) - 1) % 3 === 0) a += subida;
-      const { out } = reparto(hs, a);
+      const { out } = reparto(hs, Math.max(0, a + cambio(i)));
       hs.forEach(h => { h.saldo = r2(h.saldo + (out[h.id] || 0)); if (h.tipo !== "recibos" && h.objetivo > 0 && !fin[h.id] && h.saldo >= h.objetivo - 0.005) fin[h.id] = k; });
     }
     return fin;
@@ -76,7 +97,7 @@
     return [a, r2(sobra - a)];
   }
 
-  const api = { cierre, calc, vigente, estado, mesMas, reparto, simular, recibos };
+  const api = { cierre, ahorroDe, cambiar, calc, vigente, estado, mesMas, reparto, simular, recibos };
   root.Presupuesto = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
