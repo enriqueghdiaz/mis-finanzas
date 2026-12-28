@@ -48,10 +48,10 @@
       const s = session; save(null);
       if (s) await send("/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: C.KEY, Authorization: "Bearer " + s.access } }).catch(() => {});
     },
-    async all(table, order) {
+    async all(table, order, cols = "*") {
       const out = [];
       for (let off = 0; ; off += PAGE) {
-        const part = await rest("GET", `${table}?select=*&order=${order}&limit=${PAGE}&offset=${off}`);
+        const part = await rest("GET", `${table}?select=${cols}&order=${order}&limit=${PAGE}&offset=${off}`);
         out.push(...part);
         if (part.length < PAGE) return out;
       }
@@ -66,6 +66,14 @@
     upsert: (table, row, conflict) => rest("POST", `${table}?on_conflict=${conflict}`, [row], "return=minimal,resolution=merge-duplicates"),
     async update(table, ids, patch) { for (let i = 0; i < ids.length; i += 100) await rest("PATCH", `${table}?id=in.(${ids.slice(i, i + 100).join(",")})`, patch, "return=minimal"); },
     async remove(table, ids) { for (let i = 0; i < ids.length; i += 100) await rest("DELETE", `${table}?id=in.(${ids.slice(i, i + 100).join(",")})`, undefined, "return=minimal"); },
+    async fn(name, body) {
+      if (!session) throw new Error("No has iniciado sesión.");
+      if (session.exp - Date.now() < 60000) await refresh();
+      const r = await send("/functions/v1/" + name, { method: "POST", headers: { apikey: C.KEY, Authorization: "Bearer " + session.access, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(r.status === 404 ? "Falta crear la función «" + name + "» en Supabase." : j.message || "Error " + r.status);
+      return j;
+    },
     rpc: name => rest("POST", "rpc/" + name, {})
   };
 })();

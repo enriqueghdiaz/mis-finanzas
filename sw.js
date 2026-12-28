@@ -1,9 +1,9 @@
 // Service worker: guarda la app para que abra al instante y sin conexión.
 // Los datos del Excel NO pasan por aquí (van directos a Microsoft Graph).
-const CACHE = "mis-finanzas-v12";
+const CACHE = "mis-finanzas-v13";
 const SHELL = ["./", "index.html", "style.css", "config.js", "manifest.webmanifest",
   "js/auth.js", "js/excel.js", "js/demo.js", "js/charts.js", "js/app.js",
-  "nueva.html", "nueva.css", "config-nube.js", "js/banco.js", "js/nube.js", "js/nueva.js",
+  "nueva.html", "nueva.css", "config-nube.js", "js/banco.js", "js/nube.js", "js/nueva.js", "js/retorno.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {

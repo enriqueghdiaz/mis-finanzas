@@ -63,3 +63,22 @@ test("extracto de Edenred: recarga, consumo y saldo", () => {
   assert.equal(a.quien, "BAR UNO"); assert.equal(a.fecha, "2026-12-20");
   assert.equal(B.classify(a).categoria, "Restaurantes"); assert.equal(B.classify(b).categoria, "Dietas");
 });
+test("movimientos del banco: enlaza lo importado, añade lo nuevo y no repite", () => {
+  const api = (ref, fecha, importe, texto) => ({ ref, fecha, importe, texto, otro: "", saldo: null });
+  const ya = st([[46000, 46000, "COMPRA EN BAR, CON LA TARJETA : X EL 2025-12-08", -5, 0], [46000, 46000, "COMPRA EN CINE, CON LA TARJETA : X EL 2025-12-08", -5, 0]]).movimientos;
+  const inc = B.fromApi([api("r1", "2025-12-09", -5, "COMPRA EN CINE"), api("r2", "2025-12-09", -5, "COMPRA EN BAR"), api("r3", "2025-12-10", -5, "COMPRA EN BAR"), api("r4", "2025-12-10", -9, `COMPRA EN X TARJETA ${card}`)], "Openbank");
+  const r = B.reconcile(ya, inc);
+  assert.deepEqual(r.enlazados.map(e => [e.mov.quien, e.ref]).sort(), [["BAR", "r2"], ["CINE", "r1"]]);
+  assert.deepEqual(r.nuevos.map(m => m.ref), ["r3", "r4"]);
+  assert.ok(!JSON.stringify(inc).includes(card));
+  r.enlazados.forEach(e => e.mov.ref = e.ref);
+  const todo = ya.concat(r.nuevos);
+  assert.deepEqual(B.reconcile(todo, inc), { nuevos: [], enlazados: [] });
+  // el banco cambia una referencia: se vuelve a enlazar, no se duplica
+  const otra = B.fromApi([api("zz", "2025-12-10", -9, "COMPRA EN X")], "Openbank"), q = B.reconcile(todo, otra);
+  assert.equal(q.nuevos.length, 0); assert.equal(q.enlazados[0].mov.ref, "r4");
+});
+test("dos movimientos del banco idénticos y sin referencia son dos", () => {
+  const t = { ref: null, fecha: "2025-12-09", importe: -3, texto: "ONCE", otro: "" };
+  assert.equal(new Set(B.fromApi([t, t], "Openbank").map(m => m.id)).size, 2);
+});

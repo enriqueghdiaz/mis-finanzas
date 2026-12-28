@@ -12,7 +12,7 @@
   const GASTO = ["Fijos", "Día a día", "Estilo de vida"];
   const ICON = { "Nómina": "💼", "Dietas": "🎫", "Otros ingresos": "➕", "Casa": "🏠", "Transporte": "⛽", "Seguros": "🛡️", "Suscripciones y cuotas": "🔁", "Préstamos y deudas": "🏦", "Supermercado": "🛒", "Salud": "🩺", "Formación": "📚", "Restaurantes": "🍽️", "Ocio": "🎬", "Viajes": "✈️", "Compras": "🛍️", "Regalos y donaciones": "🎁", "Efectivo": "💶", "Otros": "📦", "Reembolso": "↩️", "Interno": "🔄" };
 
-  const S = { view: "resumen", mes: null, f: { q: "", cat: "", banco: "", rev: false, limit: 80 }, cuentas: [], cats: [], movs: [], reglas: [], ajustes: {}, meses: [], per: null };
+  const S = { view: "resumen", mes: null, f: { q: "", cat: "", banco: "", rev: false, limit: 80 }, cuentas: [], cats: [], movs: [], reglas: [], ajustes: {}, conex: [], meses: [], per: null };
   const cat = id => S.cats.find(c => c.id === id), catByName = n => S.cats.find(c => c.nombre === n);
 
   function toast(msg, ms = 3200) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
@@ -23,14 +23,14 @@
   }
 
   // ── Datos ─────────────────────────────────────────────────
-  const fromRow = r => ({ rid: r.id, id: r.clave_origen, banco: (S.cuentas.find(c => c.id === r.cuenta_id) || {}).banco, fecha: r.fecha, fechaCompra: r.fecha_compra, concepto: r.concepto, propio: r.concepto_propio, quien: r.quien, nota: r.nota, op: r.operacion, importe: +r.importe, saldo: r.saldo, catId: r.categoria_id, categoria: (cat(r.categoria_id) || {}).nombre || "Otros", sub: r.subcategoria, confianza: r.confianza, corregido: r.corregido, pareja: r.pareja_clave, partes: [] });
-  const toRow = m => ({ cuenta_id: S.cuentas.find(c => c.banco === m.banco).id, categoria_id: catByName(m.categoria).id, clave_origen: m.id, origen: "extracto", fecha: m.fecha, fecha_compra: m.fechaCompra || null, concepto: m.concepto, quien: m.quien, nota: m.nota, operacion: m.op, importe: r2(m.importe), saldo: m.saldo, subcategoria: m.sub, confianza: m.confianza, corregido: !!m.corregido, pareja_clave: m.pareja || null });
+  const fromRow = r => ({ rid: r.id, id: r.clave_origen, banco: (S.cuentas.find(c => c.id === r.cuenta_id) || {}).banco, fecha: r.fecha, fechaCompra: r.fecha_compra, concepto: r.concepto, propio: r.concepto_propio, quien: r.quien, nota: r.nota, op: r.operacion, importe: +r.importe, saldo: r.saldo, catId: r.categoria_id, categoria: (cat(r.categoria_id) || {}).nombre || "Otros", sub: r.subcategoria, confianza: r.confianza, corregido: r.corregido, pareja: r.pareja_clave, ref: r.ref_banco, origen: r.origen, partes: [] });
+  const toRow = m => Object.assign(m.ref ? { ref_banco: m.ref } : {}, { cuenta_id: S.cuentas.find(c => c.banco === m.banco).id, categoria_id: catByName(m.categoria).id, clave_origen: m.id, origen: m.origen || "extracto", fecha: m.fecha, fecha_compra: m.fechaCompra || null, concepto: m.concepto, quien: m.quien, nota: m.nota, operacion: m.op, importe: r2(m.importe), saldo: m.saldo, subcategoria: m.sub, confianza: m.confianza, corregido: !!m.corregido, pareja_clave: m.pareja || null });
 
   async function loadAll() {
     S.cats = await N.all("categorias", "orden");
     if (!S.cats.length) { await N.rpc("crear_datos_iniciales"); S.cats = await N.all("categorias", "orden"); }
-    const [cu, mo, re, rp, aj] = await Promise.all([N.all("cuentas", "nombre"), N.all("movimientos", "fecha.desc,id"), N.all("reglas", "orden,id"), N.all("repartos", "id"), N.all("ajustes", "user_id")]);
-    S.cuentas = cu; S.reglas = re; S.ajustes = (aj[0] || {}).datos || {};
+    const [cu, mo, re, rp, aj, cx] = await Promise.all([N.all("cuentas", "nombre"), N.all("movimientos", "fecha.desc,id"), N.all("reglas", "orden,id"), N.all("repartos", "id"), N.all("ajustes", "user_id"), N.all("conexiones", "banco", "banco,estado,valida_hasta,ultima_sync").catch(() => [])]);
+    S.cuentas = cu; S.conex = cx.filter(c => c.estado === "activa"); S.reglas = re; S.ajustes = (aj[0] || {}).datos || {};
     if (mo.length && !("corregido" in mo[0])) throw new Error("Falta ejecutar el archivo 002_editar.sql en Supabase.");
     S.movs = mo.map(fromRow);
     const by = new Map(S.movs.map(m => [m.rid, m]));
@@ -190,7 +190,7 @@
     const last = b => { const l = S.movs.filter(m => m.banco === b); return l.length ? `${l.length} movimientos, hasta el ${dLabel(l[0].fecha)}` : "Sin movimientos"; };
     v.innerHTML = `<div class="card"><h3>Importar extractos</h3><label class="drop"><input type="file" id="files" multiple accept=".xlsx,.json"><b>Elegir archivos</b><br><span class="small muted">Openbank, MyInvestor y Edenred (.xlsx) o tus reglas (.json). Puedes elegir varios a la vez.</span></label>
       <div id="res" style="margin-top:12px" aria-live="polite"></div><p class="xsmall muted">Puedes repetir un extracto: solo se añade lo nuevo y no se cambia lo que hayas corregido.</p></div>
-      <div class="card"><h3>Tus cuentas</h3><div class="counter-lines">${S.cuentas.map(c => `<div><span>${esc(c.nombre)}</span><b>${last(c.banco)}</b></div>`).join("")}<div><span>Reglas aprendidas</span><b>${S.reglas.length}</b></div></div></div>
+      <div class="card" id="bk"></div><div class="card"><h3>Tus cuentas</h3><div class="counter-lines">${S.cuentas.map(c => `<div><span>${esc(c.nombre)}</span><b>${last(c.banco)}</b></div>`).join("")}<div><span>Reglas aprendidas</span><b>${S.reglas.length}</b></div></div></div>
       <div class="card"><h3>Copia de seguridad</h3><p class="small muted">Descarga todos tus movimientos en un archivo que se abre con Excel. Guárdalo en tu OneDrive.</p><button class="btn secondary" id="csv" type="button" ${S.movs.length ? "" : "disabled"}>Descargar copia</button></div>
       <div class="card"><h3>Sesión</h3><p class="small muted">${esc(N.email())}</p><button class="btn secondary" id="out2" type="button">Cerrar sesión</button></div>`;
     $("#files").onchange = async e => {
@@ -202,8 +202,54 @@
       render();
       $("#res").innerHTML = msgs.map(m => `<div class="alert ${m.err ? "err" : ""}" style="margin-bottom:8px"><span class="i">${m.err ? "!" : "✓"}</span><div>${esc(m.t)}</div></div>`).join("");
     };
+    bankCard($("#bk"));
     $("#csv").onclick = csv;
     $("#out2").onclick = async () => { await N.logout(); Object.assign(S, { movs: [], reglas: [], cats: [], cuentas: [] }); login(); };
+  }
+
+  // ── Conexión con Openbank ─────────────────────────────────
+  const BANCO = "Openbank", conn = () => S.conex.find(c => c.banco === BANCO);
+  function bankCard(el) {
+    const c = conn(), left = c && Math.floor((Date.parse(c.valida_hasta) - Date.now()) / 864e5);
+    if (!c) el.innerHTML = `<h3>Conectar Openbank</h3><p class="small muted">Tus movimientos llegarán solos. Escribirás tu contraseña en la página de Openbank; la app nunca la ve y solo puede leer.</p><button class="btn" type="button" id="bGo">Conectar Openbank</button>`;
+    else el.innerHTML = `<h3>Openbank conectado</h3><p class="small muted">${c.ultima_sync ? "Última actualización: " + new Date(c.ultima_sync).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Todavía sin actualizar"}. ${left < 0 ? "El permiso ha caducado." : `El permiso dura ${left} días más.`}</p>
+      <button class="btn" type="button" id="bSync">Actualizar ahora</button><div class="btn-row" style="margin-top:10px"><button class="btn secondary" type="button" id="bGo">Renovar permiso</button><button class="btn danger" type="button" id="bOff">Desconectar</button></div>`;
+    $("#bGo").onclick = () => busy($("#bGo"), async () => { const r = await N.fn("banco", { accion: "conectar", banco: BANCO }); if (!/^https:\/\//.test(r.url || "")) throw new Error("Enable Banking no ha devuelto una dirección válida."); location.assign(r.url); });
+    if (c) {
+      $("#bSync").onclick = () => busy($("#bSync"), async () => { const t = await sync(); render(); toast(t, 5000); });
+      $("#bOff").onclick = () => busy($("#bOff"), async () => { await N.fn("banco", { accion: "desconectar", banco: BANCO }); await loadAll(); render(); toast("Openbank desconectado. Tus movimientos siguen aquí."); });
+    }
+  }
+  async function sync() {
+    const st = await N.fn("banco", { accion: "estado", banco: BANCO });
+    if (!st.cuenta) { chooseAccount(st.cuentas); return "Elige qué cuenta quieres usar."; }
+    // Se piden 10 días de más por si el banco apunta algo con retraso
+    const last = S.movs.filter(m => m.banco === BANCO).map(m => m.fecha).sort().pop() || today();
+    const desde = new Date(Date.parse(last < today() ? last : today()) - (S.movs.some(m => m.banco === BANCO) ? 10 : 89) * 864e5).toISOString().slice(0, 10);
+    const r = await N.fn("banco", { accion: "movimientos", banco: BANCO, desde });
+    const { nuevos, enlazados } = B.reconcile(S.movs, B.fromApi(r.movimientos, BANCO));
+    for (const e of enlazados) await N.update("movimientos", [e.mov.rid], { ref_banco: e.ref });
+    nuevos.forEach(m => sort(m, S.ajustes.titular, {}));
+    await store(nuevos); await loadAll();
+    const rev = nuevos.filter(m => m.confianza === "revisar").length;
+    return nuevos.length ? `${nuevos.length === 1 ? "1 movimiento nuevo" : nuevos.length + " movimientos nuevos"}${rev ? `, ${rev} por revisar` : ""}.` : "Todo al día.";
+  }
+  function chooseAccount(list) {
+    openSheet("Elige tu cuenta", `<p class="small muted">¿Qué cuenta de ${BANCO} quieres usar?</p>` + list.map(a => `<button class="btn secondary" style="margin-bottom:8px" type="button" data-i="${a.i}">${esc(a.nombre)}${a.fin ? " · termina en " + esc(a.fin) : ""}</button>`).join(""));
+    $$("#sheetBody [data-i]").forEach(b => b.onclick = () => busy(b, async () => { await N.fn("banco", { accion: "elegir", banco: BANCO, i: +b.dataset.i }); closeSheet(); const t = await sync(); render(); toast(t, 5000); }));
+  }
+
+  // Asigna categoría con las reglas aprendidas
+  function sort(m, titular, fixes) {
+    const rules = S.reglas.map(r => ({ quien: r.patron, op: r.operacion, min: r.importe_min && +r.importe_min, categoria: (cat(r.categoria_id) || {}).nombre, sub: r.subcategoria }));
+    Object.assign(m, B.classify(m, { titular, rules, fixes }), { corregido: !!fixes[m.id] });
+    if (!catByName(m.categoria)) Object.assign(m, { categoria: "Otros", sub: "", confianza: "revisar" });
+  }
+  async function store(fresh) {
+    const before = new Map(S.movs.map(m => [m.id, m.pareja]));
+    B.pairTransfers(S.movs.concat(fresh));
+    if (fresh.length) await N.insert("movimientos", fresh.map(toRow), "user_id,clave_origen");
+    for (const m of S.movs) if (m.pareja !== before.get(m.id)) await N.update("movimientos", [m.rid], { pareja_clave: m.pareja });
   }
 
   async function importFiles(files) {
@@ -215,19 +261,16 @@
       } catch (e) { msgs.push({ err: true, t: `${f.name}: ${e.message}` }); }
     }
     if (titular && titular !== S.ajustes.titular) await N.upsert("ajustes", { datos: Object.assign({}, S.ajustes, { titular }) }, "user_id");
-    const rules = S.reglas.map(r => ({ quien: r.patron, op: r.operacion, min: r.importe_min && +r.importe_min, categoria: (cat(r.categoria_id) || {}).nombre, sub: r.subcategoria }));
     const have = new Set(S.movs.map(m => m.id)), fresh = [];
     for (const [name, st] of stmts) {
-      const nuevos = st.movimientos.filter(m => !have.has(m.id));
-      nuevos.forEach(m => { have.add(m.id); Object.assign(m, B.classify(m, { titular, rules, fixes }), { corregido: !!fixes[m.id] }); if (!catByName(m.categoria)) Object.assign(m, { categoria: "Otros", sub: "", confianza: "revisar" }); });
+      const sinClave = st.movimientos.filter(m => !have.has(m.id)), delBanco = B.matchUp(sinClave, S.movs.filter(m => m.origen === "banco"), 3);
+      const nuevos = sinClave.filter(m => !delBanco.has(m));
+      nuevos.forEach(m => { have.add(m.id); sort(m, titular, fixes); });
       fresh.push(...nuevos);
       const gaps = B.balanceBreaks(st.movimientos).length;
       msgs.push({ err: !!(gaps || st.omitidas), t: `${st.banco}: ${nuevos.length} nuevos, ${st.movimientos.length - nuevos.length} que ya estaban.` + (gaps ? ` El saldo no cuadra en ${gaps} puntos.` : "") + (st.omitidas ? ` ${st.omitidas} filas no se han podido leer.` : "") });
     }
-    const before = new Map(S.movs.map(m => [m.id, m.pareja]));
-    B.pairTransfers(S.movs.concat(fresh));
-    if (fresh.length) await N.insert("movimientos", fresh.map(toRow), "user_id,clave_origen");
-    for (const m of S.movs) if (m.pareja !== before.get(m.id)) await N.update("movimientos", [m.rid], { pareja_clave: m.pareja });
+    await store(fresh);
     return msgs;
   }
   async function importRules(list) {
@@ -264,9 +307,29 @@
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
   $$("#tabs .tab").forEach(b => b.onclick = () => { S.f = { q: "", cat: "", banco: "", rev: false, limit: 80 }; go(b.dataset.view); });
 
+  // Vuelta del banco: ?code=…&state=eb-… (o ?error=…). Se quita de la dirección en cuanto se lee.
+  const qs = new URLSearchParams(location.search);
+  let ret = /^eb-/.test(qs.get("state") || "") ? { code: qs.get("code"), state: qs.get("state"), error: qs.get("error") } : null;
+  if (ret) history.replaceState(null, "", location.pathname);
+  async function bankReturn() {
+    const r = ret, c = conn(); ret = null;
+    try {
+      if (r) {
+        go("datos");
+        if (r.error || !r.code) throw new Error("No se ha dado el permiso en el banco. Puedes volver a intentarlo.");
+        toast("Terminando la conexión con el banco…", 20000);
+        await N.fn("banco", { accion: "terminar", code: r.code, state: r.state });
+        await loadAll();
+      } else if (!c || Date.parse(c.valida_hasta) < Date.now() || Date.now() - Date.parse(c.ultima_sync || 0) < 3600e3) return;
+      const t = await sync();
+      if ($("#sheet").hidden) render(); // no redibujar debajo de una edición abierta
+      if (r || t !== "Todo al día.") toast(t, 5000);
+    } catch (e) { if (N.signedIn()) toast(e.message, 8000); if (r && N.signedIn()) render(); }
+  }
+
   async function start() {
     $("#main").innerHTML = '<div class="spinner"></div>';
-    try { await loadAll(); if (!S.movs.length) S.view = "datos"; render(); }
+    try { await loadAll(); if (!S.movs.length) S.view = "datos"; render(); await bankReturn(); }
     catch (e) {
       if (!N.signedIn()) return login(e.message);
       $("#main").innerHTML = `<div class="view"><div class="alert err"><span class="i">!</span><div>${esc(e.message)}</div></div><button class="btn" type="button">Reintentar</button></div>`;

@@ -183,6 +183,41 @@
     return all;
   }
 
+  // ── Movimientos que llegan del banco ───────────────────────
+  function fromApi(list, banco) {
+    const seen = {};
+    return list.map(t => {
+      // Los números largos (tarjetas, referencias) no se guardan
+      const concepto = (maskCards(t.texto || "").replace(/\d{13,}/g, "[número]").replace(/\s+/g, " ").trim() || t.otro || "Sin concepto"), d = describe(concepto);
+      const base = t.ref || [t.fecha, t.importe.toFixed(2), plain(concepto)].join("|");
+      seen[base] = (seen[base] || 0) + 1;
+      const ref = seen[base] > 1 ? base + "#" + seen[base] : base;
+      const real = d.date || (t.fechaCompra && t.fechaCompra <= t.fecha ? t.fechaCompra : t.fecha);
+      return { id: "EB|" + banco + "|" + ref, ref, origen: "banco", banco, fecha: t.fecha, fechaCompra: real, concepto, op: d.op, quien: d.op === "otro" && t.otro ? t.otro : d.who.slice(0, 200), nota: d.note || "", importe: t.importe, saldo: t.saldo };
+    });
+  }
+  const dayDiff = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+  const words = m => new Set(plain(m.concepto).split(/[^A-Z0-9]+/).filter(w => w.length > 2));
+  const alike = (a, b) => { const x = words(a), y = words(b); let n = 0; x.forEach(w => { if (y.has(w)) n++; }); return n; };
+  // Empareja uno a uno por importe y fecha cercana; entre varios, gana la misma fecha y el texto más parecido
+  function matchUp(incoming, candidates, days) {
+    const pairs = [], usedI = new Set(), usedC = new Set(), out = new Map();
+    incoming.forEach(i => candidates.forEach(c => {
+      const d = dayDiff(i.fecha, c.fecha);
+      if (i.banco === c.banco && Math.abs(i.importe - c.importe) < 0.005 && d <= days) pairs.push([d, -alike(i, c), i, c]);
+    }));
+    pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    for (const [, , i, c] of pairs) if (!usedI.has(i) && !usedC.has(c)) { usedI.add(i); usedC.add(c); out.set(i, c); }
+    return out;
+  }
+  // Separa lo nuevo de lo que ya estaba (por referencia o porque se importó en un extracto)
+  function reconcile(existing, incoming) {
+    const refs = new Set(incoming.map(m => m.ref)), known = new Set(existing.filter(m => m.ref).map(m => m.banco + "|" + m.ref));
+    const rest = incoming.filter(m => !known.has(m.banco + "|" + m.ref));
+    const found = matchUp(rest, existing.filter(m => !m.ref || !refs.has(m.ref)), 3);
+    return { nuevos: rest.filter(m => !found.has(m)), enlazados: Array.from(found, ([i, c]) => ({ mov: c, ref: i.ref })) };
+  }
+
   // Añade solo lo nuevo: volver a importar el mismo extracto no duplica nada
   function merge(existing, incoming) {
     const ids = new Set(existing.map(m => m.id));
@@ -229,7 +264,7 @@
     return st;
   }
 
-  const api = { plain, readXlsx, parseStatement, balanceBreaks, describe, classify, pairTransfers, merge, periods, periodOf, importFile, maskCards };
+  const api = { plain, readXlsx, parseStatement, balanceBreaks, describe, classify, pairTransfers, merge, fromApi, matchUp, reconcile, periods, periodOf, importFile, maskCards };
   root.Banco = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
