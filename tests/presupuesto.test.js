@@ -15,3 +15,20 @@ test("ahorro previsto: pasarse en una categoría lo reduce y no gastar no lo aum
   assert.equal(P.estado({ ...base, gasto: { c: 200 } }).nivel, "bajo");
   assert.equal(P.estado({ ...base, gasto: { b: 300 }, devuelto: 100 }).nivel, "bien");
 });
+const H = (id, o) => ({ id, tipo: "meta", objetivo: 0, aporte: 0, resto: false, estado: "activa", saldo: 0, desglose: [], ...o });
+test("reparte el ahorro: fijos, resto y recibos aparte", () => {
+  const hs = [H("coche", { aporte: 200, objetivo: 1000, saldo: 900 }), H("vac", { aporte: 100 }), H("boda", { resto: true, objetivo: 9000 }), H("rec", { tipo: "recibos", aporte: 72 }), H("p", { aporte: 50, estado: "pausada" })];
+  assert.deepEqual(P.reparto(hs, 600), { out: { rec: 72, coche: 100, vac: 100, boda: 400 }, sobra: 0 });
+  assert.deepEqual(P.reparto(hs, 150).out, { rec: 72, coche: 100, vac: 50, boda: 0 });
+  assert.equal(P.reparto(hs.filter(h => h.id !== "boda"), 600).sobra, 400);
+});
+test("calcula cuándo se llega a cada objetivo", () => {
+  const hs = [H("a", { aporte: 100, objetivo: 300 }), H("b", { resto: true, objetivo: 1000 }), H("c", { objetivo: 5, saldo: 5 }), H("d", { objetivo: 9 })];
+  assert.deepEqual(P.simular(hs, { ahorro: 200, desde: "2026-11", meses: 60 }), { a: "2027-01", b: "2027-05", c: "ya" });
+  assert.equal(P.simular(hs, { ahorro: 200, subida: 100, desde: "2026-11" }).b, "2027-03");
+});
+test("avisa del primer recibo que la hucha no cubriría", () => {
+  const h = H("r", { tipo: "recibos", aporte: 10, desglose: [{ n: "x", v: 25, mes: 3 }, { n: "y", v: 40, mes: 6 }] });
+  const r = P.recibos(h, "2027-01", false); assert.equal(r.list[0].k, "2027-03"); assert.equal(r.list[0].falta, 0); assert.equal(r.falta.n, "y"); assert.equal(r.falta.falta, 5);
+  assert.equal(P.recibos({ ...h, desglose: [{ n: "x", v: 25, mes: 1, pagado: "2027-01" }] }, "2027-01", true).list.length, 0);
+});

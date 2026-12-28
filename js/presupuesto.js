@@ -30,7 +30,46 @@
     };
   }
 
-  const api = { calc, vigente, estado };
+  const mesMas = (k, n) => { const t = +k.slice(0, 4) * 12 + +k.slice(5, 7) - 1 + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, "0")}`; };
+
+  // Reparte el ahorro del mes: primero los aportes fijos, por orden, y lo que queda a la hucha «resto».
+  // Una hucha con objetivo no recibe más de lo que le falta. Los recibos van aparte, no salen del ahorro.
+  function reparto(huchas, ahorro) {
+    let left = ahorro; const out = {};
+    const falta = h => h.objetivo > 0 ? Math.max(0, h.objetivo - h.saldo) : Infinity;
+    const act = huchas.filter(h => h.estado === "activa");
+    act.filter(h => h.tipo === "recibos").forEach(h => out[h.id] = r2(h.aporte));
+    act.filter(h => h.tipo !== "recibos" && !h.resto).forEach(h => { const v = r2(Math.min(h.aporte, falta(h), left)); out[h.id] = v; left = r2(left - v); });
+    const r = act.find(h => h.tipo !== "recibos" && h.resto);
+    if (r) { const v = r2(Math.min(left, falta(r))); out[r.id] = v; left = r2(left - v); }
+    return { out, sobra: left };
+  }
+
+  // Mes en que cada hucha llega a su objetivo si se cumple el plan. La subida se aplica cada enero, abril, julio y octubre
+  function simular(huchas, { ahorro, subida = 0, desde, meses = 240 }) {
+    const hs = huchas.map(h => Object.assign({}, h)), fin = {};
+    let a = ahorro;
+    hs.forEach(h => { if (h.objetivo > 0 && h.saldo >= h.objetivo - 0.005) fin[h.id] = "ya"; });
+    for (let i = 0, k = desde; i < meses; i++, k = mesMas(k, 1)) {
+      if (i && (+k.slice(5) - 1) % 3 === 0) a += subida;
+      const { out } = reparto(hs, a);
+      hs.forEach(h => { h.saldo = r2(h.saldo + (out[h.id] || 0)); if (h.tipo !== "recibos" && h.objetivo > 0 && !fin[h.id] && h.saldo >= h.objetivo - 0.005) fin[h.id] = k; });
+    }
+    return fin;
+  }
+
+  // Próximos recibos en orden, y el primero que la hucha no podría pagar con su aporte mensual
+  function recibos(h, desde, aportado) {
+    const list = [];
+    for (let i = 0, saldo = h.saldo; i < 12; i++) {
+      const k = mesMas(desde, i);
+      if (i || !aportado) saldo += h.aporte;
+      (h.desglose || []).filter(d => +d.mes === +k.slice(5) && d.pagado !== k).forEach(d => { saldo -= d.v; list.push(Object.assign({}, d, { k, falta: r2(Math.max(0, -saldo)) })); });
+    }
+    return { list, falta: list.find(x => x.falta > 0) || null };
+  }
+
+  const api = { calc, vigente, estado, mesMas, reparto, simular, recibos };
   root.Presupuesto = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

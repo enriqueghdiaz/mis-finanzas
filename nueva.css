@@ -1,4 +1,5 @@
-.tabbar-4 { grid-template-columns: repeat(4, 1fr); }
+.tabbar-5 { grid-template-columns: repeat(5, 1fr); }
+.tabbar-5 .tab { min-width: 0; font-size: 11px; }
 .catbar { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--border); text-align: left; cursor: pointer; padding: 10px 0; }
 .catbar:last-child { border-bottom: 0; }
 .orig { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
@@ -25,3 +26,14 @@
 .bline label { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; }
 #sug { margin: 6px 0 12px; }
 button.dchip { padding: 8px 11px; font-size: 13px; cursor: pointer; color: var(--text); }
+.herolink { background: none; border: 0; color: inherit; padding: 0; text-align: left; cursor: pointer; }
+.aline { display: grid; grid-template-columns: 1fr 110px; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 14px; }
+.aline input { min-width: 0; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); text-align: right; }
+.rline { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.rline span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rline small { display: block; font-size: 12px; }
+.hname { display: grid; grid-template-columns: 70px 1fr; gap: 10px; }
+.hname input { min-width: 0; }
+.bline .two { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bline .two select { min-width: 0; padding: 9px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
+#tMeta[hidden], #tRec[hidden], #fA[hidden] { display: none; }
