@@ -48,18 +48,45 @@
       }).filter(v => v !== ""));
   }
 
+  // ── Lector de .csv: separado por ; , o tabulador, en UTF-8 o en el formato antiguo de Windows ──
+  function readCsv(buffer) {
+    let t; try { t = new TextDecoder("utf-8", { fatal: true }).decode(buffer); } catch (e) { t = new TextDecoder("windows-1252").decode(buffer); }
+    t = t.replace(/^\ufeff/, "");
+    const cab = t.split(/\r?\n/).find(l => /importe/i.test(l) && /concepto|detalle/i.test(l)) || "";
+    const sep = [";", "\t", ","].sort((a, b) => cab.split(b).length - cab.split(a).length)[0];
+    const rows = []; let r = [], c = "", q = false;
+    const celda = () => { r.push(c.trim()); c = ""; }, fila = () => { celda(); if (r.some(Boolean)) rows.push(r); r = []; };
+    for (let i = 0; i < t.length; i++) {
+      const x = t[i];
+      if (q) { if (x !== '"') c += x; else if (t[i + 1] === '"') { c += x; i++; } else q = false; }
+      else if (x === '"' && !c.trim()) { q = true; c = ""; }
+      else if (x === sep) celda();
+      else if (x === "\n") fila();
+      else if (x !== "\r") c += x;
+    }
+    fila();
+    return rows;
+  }
+  async function readFile(buffer) {
+    const u = new Uint8Array(buffer);
+    if (u[0] === 0x50 && u[1] === 0x4b) return readXlsx(buffer);
+    if (u[0] === 0xd0 && u[1] === 0xcf) throw new Error("Es un Excel antiguo (.xls). Guárdalo como .xlsx o .csv.");
+    return readCsv(buffer);
+  }
+
   // ── Limpieza ───────────────────────────────────────────────
   const plain = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
   const maskCards = s => String(s).replace(/\b(?:\d[ -]?){12,18}\d\b/g, "[tarjeta]");
   function toISO(v) {
     if (typeof v === "number") return new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5).toISOString().slice(0, 10);
-    const s = String(v).trim(), m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/.exec(s);
-    if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    const s = String(v).trim(), m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4}|\d{2})(?!\d)/.exec(s);
+    if (m) return `${m[3].length < 4 ? "20" + m[3] : m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
     return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null;
   }
   function toNum(v) {
     if (typeof v === "number") return v;
-    let s = String(v).replace(/[^\d.,-]/g, "");
+    let s = String(v).replace(/\u2212/g, "-").replace(/[^\d.,-]/g, "");
+    if (s.includes(",") && s.lastIndexOf(".") > s.lastIndexOf(",")) s = s.replace(/,/g, "");
     if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
     return s === "" ? NaN : +s;
   }
@@ -87,8 +114,8 @@
     const col = re => rows[h].findIndex(c => re.test(String(c)));
     // «Ã³» es una «ó» mal codificada (así exporta MyInvestor)
     const iDate = col(/^fecha( (de )?operaci.*)?$/i), iText = col(TEXT_COL), iType = col(/^tipo$/i), iAmt = col(/^importe$/i), iBal = col(/^saldo$/i);
-    const bank = iType >= 0 ? "Edenred" : iBal >= 0 ? "Openbank" : "MyInvestor";
-    const total = bank === "Edenred" ? toNum((rows.slice(0, h).find(r => /^saldo/i.test(r[0])) || [])[1] ?? "") : null;
+    const bank = iType >= 0 || /detalle/i.test(rows[h][iText]) ? "Edenred" : iBal >= 0 ? "Openbank" : "MyInvestor";
+    const total = bank === "Edenred" ? toNum((rows.slice(0, h).find(r => /^saldo/i.test(r[0])) || [])[1] ?? "") : NaN;
     const holder = rows.slice(0, h).map(r => { const i = r.findIndex(c => /^titular/i.test(c)); return i < 0 ? "" : r[i + 1] || ""; }).find(Boolean) || "";
     const seen = {}, list = [];
     let skipped = 0;
@@ -96,12 +123,12 @@
       if (!r.length) continue;
       const fecha = toISO(r[iDate]), importe = toNum(r[iAmt]);
       if (!fecha || !isFinite(importe)) { skipped++; continue; }
-      const concepto = maskCards(r[iText]).trim(), d = bank === "Edenred" ? { op: /recarga/i.test(r[iType]) ? "recarga" : "compra", who: concepto.split(" - ")[0] } : describe(concepto);
+      const concepto = maskCards(r[iText]).trim(), d = bank === "Edenred" ? { op: /recarga/i.test(iType >= 0 ? r[iType] : concepto) ? "recarga" : "compra", who: concepto.split(" - ")[0] } : describe(concepto);
       const base = [bank, fecha, importe.toFixed(2), plain(concepto)].join("|");
       seen[base] = (seen[base] || 0) + 1; // dos compras idénticas el mismo día son dos movimientos
       list.push({ id: base + "|" + seen[base], banco: bank, fecha, fechaCompra: d.date || fecha, concepto, op: d.op, quien: d.who, nota: d.note || "", importe, saldo: iBal >= 0 ? toNum(r[iBal]) : null });
     }
-    return { banco: bank, titular: holder, movimientos: list, omitidas: skipped, saldoFinal: total };
+    return { banco: bank, titular: holder, movimientos: list, omitidas: skipped, saldoFinal: isFinite(total) ? total : null };
   }
 
   // Comprueba que cada saldo cuadra con el siguiente (extracto del más reciente al más antiguo)
@@ -290,7 +317,7 @@
     return st;
   }
 
-  const api = { plain, readXlsx, parseStatement, balanceBreaks, describe, classify, assign, toRow, saldoCuenta, pairTransfers, merge, fromApi, matchUp, reconcile, periods, periodOf, importFile, maskCards };
+  const api = { plain, readXlsx, readCsv, readFile, parseStatement, balanceBreaks, describe, classify, assign, toRow, saldoCuenta, pairTransfers, merge, fromApi, matchUp, reconcile, periods, periodOf, importFile, maskCards };
   root.Banco = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

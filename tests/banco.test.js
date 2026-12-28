@@ -93,3 +93,13 @@ test("saldo de la cuenta sin saber el orden dentro del día", () => {
   assert.equal(B.saldoCuenta([m("2026-01-02", -40, 60), m("2026-01-02", 40, 100), m("2026-01-01", 1, 100)]).v, 100);
   assert.equal(B.saldoCuenta([m("2026-01-02", -40, null)]), null);
 });
+test("csv: separadores, comillas, codificación y mismo movimiento que en el Excel", async () => {
+  const buf = (t, e = "utf8") => { const b = Buffer.from(t, e); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
+  const x = B.parseStatement([["Saldo:", "26,55"], ["Fecha", "Detalle movimiento", "Tipo", "Importe"], ["2026-01-20 20:53:57", 'CAFÉ "EL SOL"; CENTRO', "Consumo", -28.45], ["2026-01-18 00:04:27", "RECARGA", "Recarga", 1055]]);
+  const a = 'Saldo:;"26,55"\r\nFecha;Detalle movimiento;Tipo;Importe\r\n20/01/2026 20:53;"CAFÉ ""EL SOL""; CENTRO";Consumo;-28,45 €\r\n\r\n18/01/2026;RECARGA;Recarga;1.055,00\r\n';
+  const b = '"Fecha","Detalle movimiento","Tipo","Importe"\n"2026-01-20 20:53:57","CAFÉ ""EL SOL""; CENTRO","Consumo","-28.45"\n"2026-01-18","RECARGA","Recarga","1,055.00"';
+  for (const [t, e] of [[a, "utf8"], [a.replace(/€/g, ""), "latin1"], ["\ufeff" + b, "utf8"]]) assert.deepEqual(B.parseStatement(await B.readFile(buf(t, e))).movimientos, x.movimientos);
+  assert.equal(B.parseStatement(await B.readFile(buf(a))).saldoFinal, 26.55);
+  assert.equal(B.parseStatement(await B.readFile(buf(b))).saldoFinal, null);
+  assert.equal(B.parseStatement(await B.readFile(buf(b.replace(/,"(Tipo|Consumo|Recarga)"/g, "")))).banco, "Edenred");
+});

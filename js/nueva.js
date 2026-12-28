@@ -740,7 +740,7 @@
 
   function datos(v) {
     const last = b => { const l = S.movs.filter(m => m.banco === b); return l.length ? `${l.length} movimientos, hasta el ${dLabel(l[0].fecha)}` : "Sin movimientos"; };
-    v.innerHTML = `<div class="card"><h3>Importar extractos</h3><label class="drop"><input type="file" id="files" multiple accept=".xlsx,.json"><b>Elegir archivos</b><br><span class="small muted">Openbank, MyInvestor y Edenred (.xlsx), o tus reglas, presupuesto y huchas (.json). Puedes elegir varios a la vez.</span></label>
+    v.innerHTML = `<div class="card"><h3>Importar extractos</h3><label class="drop"><input type="file" id="files" multiple accept=".xlsx,.csv,.json"><b>Elegir archivos</b><br><span class="small muted">Openbank, MyInvestor y Edenred (.xlsx o .csv), o tus reglas, presupuesto y huchas (.json). Puedes elegir varios a la vez.</span></label>
       <div id="res" style="margin-top:12px" aria-live="polite"></div><p class="xsmall muted">Puedes repetir un extracto: solo se añade lo nuevo y no se cambia lo que hayas corregido.</p></div>
       <div class="card" id="bk"></div><div class="card"><h3>Tus cuentas</h3><div class="counter-lines">${S.cuentas.map(c => `<div><span>${esc(c.nombre)}</span><b>${last(c.banco)}</b></div>`).join("")}<div><span>Reglas aprendidas</span><b>${S.reglas.length}</b></div></div></div>
       <div class="card"><h3>Aspecto</h3><div class="seg" id="tema" role="group" aria-label="Aspecto">${[["light", "Claro"], ["dark", "Oscuro"], ["auto", "Automático"]].map(([k, n]) => `<button type="button" data-t="${k}">${n}</button>`).join("")}</div><p class="xsmall muted">Automático usa el modo de tu móvil u ordenador. Se guarda en cada dispositivo por separado.</p></div>
@@ -811,7 +811,7 @@
           if (j.presupuesto) msgs.push({ t: `${f.name}: ${await importBudget(j.presupuesto)}` });
           if (j.huchas) msgs.push({ t: `${f.name}: ${await importHuchas(j.huchas)}` });
           if (j.rules) msgs.push({ t: `${f.name}: ${await importRules(j.rules)} reglas nuevas.` }); }
-        else { const st = B.parseStatement(await B.readXlsx(await f.arrayBuffer())); titular = titular || st.titular; stmts.push([f.name, st]); }
+        else { const st = B.parseStatement(await B.readFile(await f.arrayBuffer())); titular = titular || st.titular; stmts.push([f.name, st]); }
       } catch (e) { msgs.push({ err: true, t: `${f.name}: ${e.message}` }); }
     }
     if (titular && titular !== S.ajustes.titular) await N.upsert("ajustes", { datos: Object.assign({}, S.ajustes, { titular }) }, "user_id");
