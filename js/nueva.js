@@ -104,12 +104,13 @@
     $("#ana").onclick = () => enter("analisis");
     v.appendChild(monthSwitch());
     const T = totals(S.mes), prev = S.meses.slice(0, S.meses.indexOf(S.mes)).slice(-3).map(totals), neto = T.ing + T.gas + T.dev;
-    const rev = S.movs.filter(m => m.confianza === "revisar").length, sal = B.saldoCuenta(S.movs.filter(m => m.banco === BANCO)), nm = mLabel(S.mes).replace(/ .*/, "").toLowerCase();
+    const rev = S.movs.filter(m => m.confianza === "revisar").length, act = S.mes === mesActual(), sal = act && cuadre(BANCO), ede = act && cuadre("Edenred"), nm = mLabel(S.mes).replace(/ .*/, "").toLowerCase();
     const spend = S.cats.filter(c => GASTO.includes(c.grupo)).map(c => ({ c, v: -(T.t[c.id] || 0), avg: prev.length ? -prev.reduce((a, p) => a + (p.t[c.id] || 0), 0) / prev.length : null })).filter(x => Math.abs(x.v) >= 0.005 || (x.avg || 0) >= 1).sort((a, b) => b.v - a.v);
     const max = Math.max(1, ...spend.map(x => Math.max(x.v, x.avg || 0)));
-    v.insertAdjacentHTML("beforeend", `<div class="card hero" id="saldo">${S.mes === mesActual() && sal ? `<div class="label">Saldo en ${BANCO}</div><div class="big num">${eur(sal.v)}</div><div class="small" style="margin-bottom:14px">Según tu banco, a ${dLabel(sal.fecha)}</div>` : `<div class="label">${S.mes === mesActual() ? "Ingresos menos gastos" : neto < 0 ? "Gastaste más de lo que ingresaste" : "Te sobró de lo que ingresaste"}</div><div class="big num">${eur(S.mes === mesActual() ? neto : Math.abs(neto))}</div>`}
+    v.insertAdjacentHTML("beforeend", `<div class="card hero" id="saldo">${sal ? `<div class="label">Saldo en ${BANCO}</div><div class="big num">${eur(sal.saldo)}</div><div class="small">Según tu banco, a ${dLabel(sal.fecha)}</div>${ede ? `<div class="hero-row" style="margin-top:14px"><div><span>Saldo en Edenred, a ${dLabel(ede.fecha)}</span><b class="num">${eur(ede.saldo)}</b></div></div>` : ""}</div>${tablaCuadre([sal, ede])}`
+        : `<div class="label">${act ? "Ingresos menos gastos" : neto < 0 ? "Gastaste más de lo que ingresaste" : "Te sobró de lo que ingresaste"}</div><div class="big num">${eur(act ? neto : Math.abs(neto))}</div>
       <div class="hero-row"><div><span>Ingresos de ${nm}</span><b class="num">${eur(T.ing)}</b></div><div><span>Gastos de ${nm}</span><b class="num">${eur(-T.gas)}</b></div></div>
-      ${T.dev ? `<div class="small" style="margin-top:8px">Te han devuelto ${eur(T.dev)}</div>` : ""}</div>
+      ${T.dev ? `<div class="small" style="margin-top:8px">Te han devuelto ${eur(T.dev)}</div>` : ""}</div>`}
       ${rev ? `<button class="counter-pill" id="rev" type="button"><span>Movimientos por revisar</span><b>${rev} ›</b></button>` : ""}
       <div class="card"><div class="card-head"><h3>En qué se ha ido</h3>${prev.length ? '<span class="xsmall muted">media de los meses anteriores</span>' : ""}</div>${spend.map(x => `<button class="catbar" type="button" data-c="${x.c.id}"><div class="brow-top"><span class="name">${ICON[x.c.nombre] || "•"} ${esc(x.c.nombre)}</span><span class="vals num"><b>${eur(x.v)}</b>${x.avg != null ? ` · ${eur(x.avg)}` : ""}</span></div><div class="prog"><div style="width:${Math.max(0, x.v / max * 100)}%"></div></div></button>`).join("") || '<div class="empty">Sin gastos este mes.</div>'}</div>
       <p class="xsmall muted">Los traspasos entre tus cuentas no cuentan como ingreso ni como gasto.</p>`);
@@ -419,17 +420,39 @@
     });
   }
 
+  // ── Cuadre del saldo ──────────────────────────────────────
+  // Saldo de hoy = lo que quedaba del mes anterior + lo de este mes. «antes» sale por diferencia, así que siempre cuadra
+  // con el banco e incluye lo del mes anterior que llegó tarde (devoluciones, compras) y los préstamos ya devueltos.
+  function cuadre(banco) {
+    const k = mesActual(), per = S.per[banco === "Edenred" ? "edenred" : "nomina"], p = per.find(x => x.mes === k);
+    const mov = S.movs.filter(m => m.banco === banco && (banco === "Edenred" || m.origen !== "manual"));
+    const sal = banco === "Edenred" ? (mov.length ? { v: r2(mov.reduce((a, m) => a + m.importe, 0)), fecha: mov[0].fecha } : null) : B.saldoCuenta(mov);
+    if (!sal || !p || !p.cobro) return sal && { banco, k, saldo: sal.v, fecha: sal.fecha };
+    const t = { ing: 0, gas: 0, dev: 0, tras: 0 }, prestamo = m => /pr[eé]stamo|ptmo/i.test(m.concepto + " " + m.nota);
+    mov.forEach(m => {
+      // El día del cobro, lo que entra de otra cuenta tuya es de antes y lo que sale es de después
+      if (m.categoria === "Interno") { if ((m.fecha > p.desde || (m.fecha === p.desde && m.importe < 0)) && !prestamo(m)) t.tras += m.importe; return; }
+      if (m.cuenta !== k) return;
+      lines(m).forEach(l => { const c = cat(l.catId) || {}; t[c.grupo === "Ingresos" ? "ing" : c.nombre === "Reembolso" ? "dev" : "gas"] += l.importe; });
+    });
+    Object.keys(t).forEach(x => t[x] = r2(t[x]));
+    const cobro = mov.find(m => m.fecha === p.desde && m.categoria === "Nómina" && m.importe > 0);
+    return Object.assign(t, { banco, k, saldo: sal.v, fecha: sal.fecha, antes: r2(sal.v - t.ing - t.gas - t.dev - t.tras), dia: cobro && cobro.saldo != null ? r2(cobro.saldo - cobro.importe) : null });
+  }
+  function tablaCuadre(C) {
+    const L = C.filter(c => c && c.antes != null); if (!L.length) return "";
+    const ant = mLabel(P.mesMas(L[0].k, -1)).replace(/ .*/, "").toLowerCase(), nm = mLabel(L[0].k).replace(/ .*/, "").toLowerCase(), o = L.find(c => c.banco === BANCO);
+    const fila = (n, f, siempre) => siempre || L.some(c => Math.abs(c[f]) > 0.005) ? `<tr><td>${n}</td>${L.map(c => `<td class="num">${Math.abs(c[f]) > 0.005 ? eur(c[f]) : "–"}</td>`).join("")}</tr>` : "";
+    return `<div class="card" id="cuadre"><h3>De dónde sale</h3><table class="table"><thead><tr><th></th>${L.map(c => `<th>${c.banco}</th>`).join("")}</tr></thead><tbody>${fila("Quedaba de " + ant, "antes", 1)}${fila("Ingresos de " + nm, "ing", 1)}${fila("Gastos de " + nm, "gas", 1)}${fila("Te han devuelto", "dev")}${fila("Traspasos a otras cuentas", "tras")}</tbody><tfoot><tr><td>Saldo de hoy</td>${L.map(c => `<td class="num">${eur(c.saldo)}</td>`).join("")}</tr></tfoot></table>
+      ${o && o.dia != null && Math.abs(o.dia - o.antes) > 0.005 ? `<p class="xsmall muted">Justo antes de cobrar tenías ${eur(o.dia)} en ${BANCO}. La diferencia es lo de ${ant} que llegó después: préstamos devueltos, devoluciones y compras.</p>` : ""}</div>`;
+  }
+
   // ── Cierre de mes ─────────────────────────────────────────
-  // Lo que sobra es lo que ha crecido el saldo de Openbank en el mes, con los traspasos a huchas ya restados.
-  // Edenred no cuenta: ese dinero no se puede pasar a otra cuenta.
+  // Lo que sobra es lo que quedaba en Openbank del mes anterior. Edenred no cuenta: ese dinero no se puede pasar a otra cuenta.
   function cierrePendiente() {
-    const k = P.mesMas(mesActual(), -1), hechos = S.ajustes.cierres || {};
-    if (S.sinHuchas || !S.huchas.length || k in hechos || !plan(k).de) return null;
-    const mov = S.movs.filter(m => m.mes === k && m.banco === BANCO), suma = f => r2(mov.filter(f).reduce((a, m) => a + m.importe, 0));
-    // El sobrante del mes anterior se traspasa ya en este mes: no es un gasto suyo
-    const antes = hechos[P.mesMas(k, -1)] || 0, interno = m => m.categoria === "Interno";
-    const aportes = r2(S.hmovs.filter(m => m.tipo === "aporte" && m.mes.slice(0, 7) === k).reduce((a, m) => a + +m.importe, 0)), pasado = r2(-suma(interno) - antes);
-    return { k, neto: suma(m => !interno(m)), pasado, aportes, sobra: r2(suma(() => true) + antes) };
+    const c = cuadre(BANCO), k = P.mesMas(mesActual(), -1);
+    if (S.sinHuchas || !S.huchas.length || k in (S.ajustes.cierres || {}) || !c || c.antes == null) return null;
+    return { k, sobra: c.antes, dia: c.dia };
   }
   function destino() {
     const act = conSaldo().filter(h => h.estado === "activa" && h.tipo === "meta"), c = S.ajustes.cierre || {}, resto = act.find(h => h.resto);
@@ -445,9 +468,7 @@
   }
   function cerrarMes(c) {
     const D = destino(), [x, y] = P.cierre(c.sobra, D.a ? D.a.saldo : 0, D.b ? D.hasta : Infinity), L = [[D.a, x], [D.b, y]].filter(([h]) => h && c.sobra > 0);
-    const falta = r2(c.aportes - c.pasado);
-    openSheet(`Cierre de ${mLabel(c.k)}`, `<div class="counter-lines"><div><span>Ingresos menos gastos en ${BANCO}</span><b class="num">${eur(c.neto)}</b></div><div><span>Pasado a otras cuentas tuyas</span><b class="num">${eur(-c.pasado)}</b></div><div><span>${c.sobra >= 0 ? "Te ha sobrado" : "Te ha faltado"}</span><b class="num">${eur(Math.abs(c.sobra))}</b></div></div>
-      ${falta > 0.005 ? `<div class="alert" style="margin-top:12px"><span class="i">!</span><div>Apuntaste ${eur(c.aportes)} en tus huchas, pero en ${BANCO} solo veo ${eur(Math.max(0, c.pasado))} traspasados. Parte de lo que sobra puede ser ese dinero.</div></div>` : ""}
+    openSheet(`Cierre de ${mLabel(c.k)}`, `<div class="counter-lines">${c.dia != null ? `<div><span>Tenías justo antes de cobrar</span><b class="num">${eur(c.dia)}</b></div><div><span>De ese mes, pero llegó después</span><b class="num">${eur(r2(c.sobra - c.dia))}</b></div>` : ""}<div><span>${c.sobra >= 0 ? "Te ha sobrado" : "Te ha faltado"}</span><b class="num">${eur(Math.abs(c.sobra))}</b></div></div>
       ${L.length ? `<p class="small muted" style="margin-top:14px">Pásalo a tu cuenta de ahorro. Puedes cambiar las cantidades.</p>${L.map(([h, n], i) => `<div class="aline"><label for="c${i}">${esc(h.icono)} ${esc(h.nombre)}</label><input id="c${i}" value="${inp(n)}"></div>`).join("")}` : '<p class="small muted" style="margin-top:14px">Este mes no hay nada que repartir.</p>'}
       <button class="btn" id="save" type="button">${L.length ? "Ya lo he pasado" : "Cerrar el mes"}</button>${L.length ? '<button class="btn secondary" style="margin-top:10px" id="nada" type="button">Dejarlo en la cuenta</button>' : ""}`);
     const fin = async (vals) => {
@@ -804,6 +825,10 @@
       msgs.push({ err: !!(gaps || st.omitidas), t: `${st.banco}: ${nuevos.length} nuevos, ${st.movimientos.length - nuevos.length} que ya estaban.` + (gaps ? ` El saldo no cuadra en ${gaps} puntos.` : "") + (st.omitidas ? ` ${st.omitidas} filas no se han podido leer.` : "") });
     }
     await store(fresh);
+    for (const [name, st] of stmts.filter(([, st]) => st.saldoFinal != null)) {
+      const v = r2(S.movs.concat(fresh).filter(m => m.banco === st.banco).reduce((a, m) => a + m.importe, 0));
+      if (Math.abs(v - st.saldoFinal) > 0.005) msgs.push({ err: true, t: `${st.banco}: el extracto dice que tienes ${eur(st.saldoFinal)} y en la app salen ${eur(v)}. Descarga el extracto con todos los movimientos.` });
+    }
     return msgs;
   }
   async function importRules(list) {
