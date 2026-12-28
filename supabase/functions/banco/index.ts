@@ -57,12 +57,13 @@ function adminHeaders() {
   k = k || env("SUPABASE_SERVICE_ROLE_KEY");
   return k.startsWith("sb_") ? { apikey: k } : { apikey: k, Authorization: "Bearer " + k };
 }
-async function db(method, query, body) {
-  const r = await fetch(env("SUPABASE_URL") + "/rest/v1/conexiones" + query, { method, headers: { ...adminHeaders(), "Content-Type": "application/json", Prefer: "return=representation" }, body: body ? JSON.stringify(body) : undefined });
+async function rest(method, path, body, prefer) {
+  const r = await fetch(env("SUPABASE_URL") + "/rest/v1/" + path, { method, headers: { ...adminHeaders(), "Content-Type": "application/json", Prefer: "return=representation" + (prefer ? "," + prefer : "") }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => null);
-  if (!r.ok) { console.error("db", method, r.status, j && j.message); throw new Aviso("No se ha podido guardar la conexión. ¿Has ejecutado 003_banco.sql?"); }
+  if (!r.ok) { console.error("db", method, path.split("?")[0], r.status, j && j.message); throw new Aviso("La base de datos no ha aceptado la operación. ¿Has ejecutado todos los archivos .sql?"); }
   return j;
 }
+const db = (method, query, body) => rest(method, "conexiones" + query, body);
 const active = async (uid, banco) => {
   const c = (await db("GET", `?user_id=eq.${uid}&banco=eq.${banco}&estado=eq.activa&order=creado_en.desc&limit=1`))[0];
   if (!c) throw new Aviso("Este banco no está conectado.");
@@ -79,6 +80,64 @@ function psu(req, need) {
   const list = need.length ? need : ["Psu-Ip-Address", "Psu-User-Agent"];
   for (const h of list) { const v = have[h.toLowerCase()]; if (!v) return {}; out[h] = v; }
   return out;
+}
+
+// ── Leer movimientos ────────────────────────────────────────
+async function leer(c, desde, h) {
+  const base = `/accounts/${encodeURIComponent(c.cuenta_uid)}`, list = [];
+  let next = "";
+  for (let p = 0; p < 50; p++) {
+    const r = await eb("GET", `${base}/transactions?date_from=${desde}${next ? "&continuation_key=" + encodeURIComponent(next) : ""}`, null, h);
+    list.push(...(r.transactions || [])); next = r.continuation_key;
+    if (!next) break;
+  }
+  if (next) throw new Aviso("Hay demasiados movimientos para una sola consulta.");
+  const movimientos = list.filter((t) => t.status === "BOOK" && t.transaction_amount.currency === "EUR").map((t) => {
+    const out = t.credit_debit_indicator === "DBIT", other = (out ? t.creditor : t.debtor) || {};
+    return {
+      ref: t.entry_reference || null, fecha: t.booking_date || t.value_date || t.transaction_date, fechaCompra: t.transaction_date || null,
+      importe: (out ? -1 : 1) * Math.abs(+t.transaction_amount.amount), texto: (t.remittance_information || []).join(" "), otro: other.name || "",
+      saldo: t.balance_after_transaction ? +t.balance_after_transaction.amount : null
+    };
+  });
+  return { movimientos, pendientes: list.filter((t) => t.status === "PDNG").length };
+}
+
+// ── Consulta diaria, con la app cerrada ─────────────────────
+// La lanza la base de datos (004_diario.sql) con una clave que solo conocen ella y esta función.
+// Clasifica igual que la app: js/banco.js va pegado al final de este archivo al publicarlo.
+const dias = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+async function guardarNuevos(c) {
+  const B = globalThis.Banco, own = `user_id=eq.${c.user_id}`;
+  const [cuentas, cats, reglas, ajustes, filas] = await Promise.all([
+    rest("GET", `cuentas?${own}&order=nombre`), rest("GET", `categorias?${own}&order=orden`), rest("GET", `reglas?${own}&order=orden,id`), rest("GET", `ajustes?${own}&order=user_id`),
+    rest("GET", `movimientos?${own}&fecha=gte.${dias(100)}&order=fecha.desc`)
+  ]);
+  const nombre = (id) => (cats.find((x) => x.id === id) || {}).nombre, banco = (id) => (cuentas.find((x) => x.id === id) || {}).banco;
+  const movs = filas.map((r) => ({ rid: r.id, id: r.clave_origen, banco: banco(r.cuenta_id), fecha: r.fecha, concepto: r.concepto, importe: +r.importe, categoria: nombre(r.categoria_id), pareja: r.pareja_clave, ref: r.ref_banco }));
+  const last = (movs.find((m) => m.banco === c.banco) || {}).fecha, hoy = dias(0);
+  const desde = last ? new Date(Date.parse(last < hoy ? last : hoy) - 10 * 864e5).toISOString().slice(0, 10) : dias(89);
+  const r = await leer(c, desde, {});
+  const { nuevos, enlazados } = B.reconcile(movs, B.fromApi(r.movimientos, c.banco)), titular = ((ajustes[0] || {}).datos || {}).titular;
+  for (const e of enlazados) await rest("PATCH", `movimientos?id=eq.${e.mov.rid}`, { ref_banco: e.ref });
+  nuevos.forEach((m) => B.assign(m, { reglas, cats, titular }));
+  const antes = new Map(movs.map((m) => [m.id, m.pareja]));
+  B.pairTransfers(movs.concat(nuevos));
+  if (nuevos.length) await rest("POST", "movimientos?on_conflict=user_id,clave_origen", nuevos.map((m) => ({ user_id: c.user_id, ...B.toRow(m, cuentas, cats) })), "resolution=ignore-duplicates");
+  for (const m of movs) if (m.pareja !== antes.get(m.id)) await rest("PATCH", `movimientos?id=eq.${m.rid}`, { pareja_clave: m.pareja });
+  await db("PATCH", `?id=eq.${c.id}`, { ultima_sync: new Date().toISOString() });
+  return nuevos.length;
+}
+async function diaria(clave) {
+  const t = (await rest("GET", "tareas?nombre=eq.diaria&order=nombre"))[0];
+  if (!t || clave !== t.clave) return reply(401, { message: "Clave no válida." });
+  const list = (await db("GET", "?estado=eq.activa")).filter((c) => c.cuenta_uid && Date.parse(c.valida_hasta) > Date.now());
+  const out = { conexiones: list.length, nuevos: 0, errores: [] };
+  for (const c of list) {
+    try { out.nuevos += await guardarNuevos(c); }
+    catch (e) { console.error("diaria", e); out.errores.push(e instanceof Aviso ? e.message : "Error inesperado."); }
+  }
+  return reply(out.errores.length ? 500 : 200, out);
 }
 
 // ── Acciones ────────────────────────────────────────────────
@@ -118,24 +177,9 @@ const actions = {
     const c = await active(uid, banco);
     if (!c.cuenta_uid) throw new Aviso("Elige primero qué cuenta quieres usar.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(desde || "")) throw new Aviso("Falta la fecha de inicio.");
-    const base = `/accounts/${encodeURIComponent(c.cuenta_uid)}`, h = psu(req, c.cabeceras), list = [];
-    let next = "";
-    for (let p = 0; p < 50; p++) {
-      const r = await eb("GET", `${base}/transactions?date_from=${desde}${next ? "&continuation_key=" + encodeURIComponent(next) : ""}`, null, h);
-      list.push(...(r.transactions || [])); next = r.continuation_key;
-      if (!next) break;
-    }
-    if (next) throw new Aviso("Hay demasiados movimientos para una sola consulta.");
-    const movimientos = list.filter((t) => t.status === "BOOK" && t.transaction_amount.currency === "EUR").map((t) => {
-      const out = t.credit_debit_indicator === "DBIT", other = (out ? t.creditor : t.debtor) || {};
-      return {
-        ref: t.entry_reference || null, fecha: t.booking_date || t.value_date || t.transaction_date, fechaCompra: t.transaction_date || null,
-        importe: (out ? -1 : 1) * Math.abs(+t.transaction_amount.amount), texto: (t.remittance_information || []).join(" "), otro: other.name || "",
-        saldo: t.balance_after_transaction ? +t.balance_after_transaction.amount : null
-      };
-    });
+    const r = await leer(c, desde, psu(req, c.cabeceras));
     await db("PATCH", `?id=eq.${c.id}`, { ultima_sync: new Date().toISOString() });
-    return { movimientos, pendientes: list.filter((t) => t.status === "PDNG").length };
+    return r;
   },
   async desconectar(uid, { banco }) {
     const c = await active(uid, banco);
@@ -148,6 +192,8 @@ const actions = {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   try {
+    const tarea = req.headers.get("x-tarea");
+    if (tarea) return await diaria(tarea);
     const uid = await user(req);
     if (!uid) return reply(401, { message: "La sesión no es válida. Vuelve a entrar." });
     const b = await req.json().catch(() => ({}));

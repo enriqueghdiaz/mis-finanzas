@@ -10,7 +10,12 @@
   }
   async function send(path, opts) {
     try { return await fetch(C.URL + path, opts); }
-    catch (e) { throw new Error("No hay conexión con la base de datos. Revisa tu internet."); }
+    catch (e) {
+      // El navegador no dice si falla la red o si el servidor no admite la llamada (por ejemplo, una función que no existe)
+      const f = path.match(/^\/functions\/v1\/([\w-]+)/);
+      if (f && navigator.onLine) throw new Error(`No se puede llamar a la función «${f[1]}» de Supabase. Comprueba que existe con ese nombre exacto y que el proyecto no está pausado.`);
+      throw new Error(navigator.onLine ? "La base de datos no responde. Puede que Supabase haya pausado el proyecto: entra en supabase.com y mira si pone «Paused»." : "No tienes conexión a internet.");
+    }
   }
   async function auth(grant, body) {
     const r = await send("/auth/v1/token?grant_type=" + grant, { method: "POST", headers: { apikey: C.KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -63,7 +68,7 @@
         out.push(...await rest("POST", table + (conflict ? "?on_conflict=" + conflict : ""), rows.slice(i, i + 500), "return=representation" + (conflict ? ",resolution=ignore-duplicates" : "")));
       return out;
     },
-    upsert: (table, row, conflict) => rest("POST", `${table}?on_conflict=${conflict}`, [row], "return=minimal,resolution=merge-duplicates"),
+    upsert: (table, rows, conflict) => rest("POST", `${table}?on_conflict=${conflict}`, [].concat(rows), "return=minimal,resolution=merge-duplicates"),
     async update(table, ids, patch) { for (let i = 0; i < ids.length; i += 100) await rest("PATCH", `${table}?id=in.(${ids.slice(i, i + 100).join(",")})`, patch, "return=minimal"); },
     async remove(table, ids) { for (let i = 0; i < ids.length; i += 100) await rest("DELETE", `${table}?id=in.(${ids.slice(i, i + 100).join(",")})`, undefined, "return=minimal"); },
     async fn(name, body) {

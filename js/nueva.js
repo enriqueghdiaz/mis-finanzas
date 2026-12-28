@@ -1,6 +1,6 @@
 /* Mis Finanzas 2 — interfaz conectada a la base de datos */
 (function () {
-  const B = window.Banco, N = window.Nube;
+  const B = window.Banco, N = window.Nube, P = window.Presupuesto;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const r2 = v => Math.round(v * 100) / 100;
@@ -12,7 +12,7 @@
   const GASTO = ["Fijos", "Día a día", "Estilo de vida"];
   const ICON = { "Nómina": "💼", "Dietas": "🎫", "Otros ingresos": "➕", "Casa": "🏠", "Transporte": "⛽", "Seguros": "🛡️", "Suscripciones y cuotas": "🔁", "Préstamos y deudas": "🏦", "Supermercado": "🛒", "Salud": "🩺", "Formación": "📚", "Restaurantes": "🍽️", "Ocio": "🎬", "Viajes": "✈️", "Compras": "🛍️", "Regalos y donaciones": "🎁", "Efectivo": "💶", "Otros": "📦", "Reembolso": "↩️", "Interno": "🔄" };
 
-  const S = { view: "resumen", mes: null, f: { q: "", cat: "", banco: "", rev: false, limit: 80 }, cuentas: [], cats: [], movs: [], reglas: [], ajustes: {}, conex: [], meses: [], per: null };
+  const S = { view: "resumen", mes: null, f: { q: "", cat: "", banco: "", rev: false, limit: 80 }, cuentas: [], cats: [], movs: [], reglas: [], ajustes: {}, conex: [], presu: [], meses: [], per: null };
   const cat = id => S.cats.find(c => c.id === id), catByName = n => S.cats.find(c => c.nombre === n);
 
   function toast(msg, ms = 3200) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
@@ -24,17 +24,17 @@
 
   // ── Datos ─────────────────────────────────────────────────
   const fromRow = r => ({ rid: r.id, id: r.clave_origen, banco: (S.cuentas.find(c => c.id === r.cuenta_id) || {}).banco, fecha: r.fecha, fechaCompra: r.fecha_compra, concepto: r.concepto, propio: r.concepto_propio, quien: r.quien, nota: r.nota, op: r.operacion, importe: +r.importe, saldo: r.saldo, catId: r.categoria_id, categoria: (cat(r.categoria_id) || {}).nombre || "Otros", sub: r.subcategoria, confianza: r.confianza, corregido: r.corregido, pareja: r.pareja_clave, ref: r.ref_banco, origen: r.origen, partes: [] });
-  const toRow = m => Object.assign(m.ref ? { ref_banco: m.ref } : {}, { cuenta_id: S.cuentas.find(c => c.banco === m.banco).id, categoria_id: catByName(m.categoria).id, clave_origen: m.id, origen: m.origen || "extracto", fecha: m.fecha, fecha_compra: m.fechaCompra || null, concepto: m.concepto, quien: m.quien, nota: m.nota, operacion: m.op, importe: r2(m.importe), saldo: m.saldo, subcategoria: m.sub, confianza: m.confianza, corregido: !!m.corregido, pareja_clave: m.pareja || null });
+  const toRow = m => B.toRow(m, S.cuentas, S.cats);
 
   async function loadAll() {
     S.cats = await N.all("categorias", "orden");
     if (!S.cats.length) { await N.rpc("crear_datos_iniciales"); S.cats = await N.all("categorias", "orden"); }
-    const [cu, mo, re, rp, aj, cx] = await Promise.all([N.all("cuentas", "nombre"), N.all("movimientos", "fecha.desc,id"), N.all("reglas", "orden,id"), N.all("repartos", "id"), N.all("ajustes", "user_id"), N.all("conexiones", "banco", "banco,estado,valida_hasta,ultima_sync").catch(() => [])]);
-    S.cuentas = cu; S.conex = cx.filter(c => c.estado === "activa"); S.reglas = re; S.ajustes = (aj[0] || {}).datos || {};
+    const [cu, mo, re, rp, aj, pr, cx] = await Promise.all([N.all("cuentas", "nombre"), N.all("movimientos", "fecha.desc,id"), N.all("reglas", "orden,id"), N.all("repartos", "id"), N.all("ajustes", "user_id"), N.all("presupuestos", "mes,id"), N.all("conexiones", "banco", "banco,estado,valida_hasta,ultima_sync").catch(() => [])]);
+    S.cuentas = cu; S.conex = cx.filter(c => c.estado === "activa"); S.reglas = re; S.presu = pr; S.ajustes = (aj[0] || {}).datos || {};
     if (mo.length && !("corregido" in mo[0])) throw new Error("Falta ejecutar el archivo 002_editar.sql en Supabase.");
     S.movs = mo.map(fromRow);
     const by = new Map(S.movs.map(m => [m.rid, m]));
-    rp.forEach(p => { const m = by.get(p.movimiento_id); if (m) m.partes.push({ id: p.id, catId: p.categoria_id, importe: +p.importe }); });
+    rp.forEach(p => { const m = by.get(p.movimiento_id); if (m) m.partes.push({ id: p.id, catId: p.categoria_id, importe: +p.importe, nota: p.nota }); });
     index();
   }
   function index() {
@@ -62,9 +62,9 @@
     const v = $("#main");
     $("#tabs").hidden = false;
     $$("#tabs .tab").forEach(b => { const on = b.dataset.view === S.view; b.classList.toggle("active", on); on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"); });
-    $("#title").textContent = { resumen: "Resumen", movimientos: "Movimientos", datos: "Importar" }[S.view];
+    $("#title").textContent = { resumen: "Resumen", presupuesto: "Presupuesto", movimientos: "Movimientos", datos: "Importar" }[S.view];
     v.innerHTML = '<div class="view"></div>';
-    ({ resumen, movimientos, datos })[S.view](v.firstChild);
+    ({ resumen, presupuesto, movimientos, datos })[S.view](v.firstChild);
   }
 
   function login(msg) {
@@ -103,6 +103,124 @@
     $$(".catbar", v).forEach(b => b.onclick = () => { S.f = { q: "", cat: b.dataset.c, banco: "", rev: false, limit: 80 }; go("movimientos"); });
   }
 
+  // ── Presupuesto ───────────────────────────────────────────
+  const metas = () => Object.assign({ objetivo: 0, minimo: 0 }, S.ajustes.ahorro);
+  const inp = v => String(r2(v)).replace(".", ",");
+  function plan(k) {
+    const { de, filas } = P.vigente(S.presu, k), by = {};
+    filas.forEach(f => by[f.categoria_id] = { importe: +f.importe, nota: f.nota, partes: f.desglose || [] });
+    return { de, by };
+  }
+  // Sin nómina todavía, se cuenta con los ingresos del mes anterior
+  function ingresosDe(k) {
+    const T = totals(k), i = S.meses.indexOf(k), nom = catByName("Nómina");
+    return T.t[nom && nom.id] || i < 1 ? { v: T.ing } : { v: totals(S.meses[i - 1]).ing, previsto: true };
+  }
+  function presupuesto(v) {
+    if (!S.movs.length) { v.innerHTML = '<div class="card empty">Importa primero tus extractos.</div>'; return; }
+    v.appendChild(monthSwitch());
+    const { de, by } = plan(S.mes);
+    if (!de) {
+      v.insertAdjacentHTML("beforeend", '<div class="card empty"><p>Este mes no tiene presupuesto.</p><button class="btn" type="button" id="mk">Crearlo con mis medias</button><p class="xsmall muted">Se rellena con lo que has gastado de media en los tres meses anteriores. Después puedes cambiarlo.</p></div>');
+      $("#mk").onclick = () => busy($("#mk"), async () => {
+        const prev = S.meses.slice(0, S.meses.indexOf(S.mes)).slice(-3).map(totals);
+        if (!prev.length) throw new Error("No hay meses anteriores para calcular la media.");
+        const rows = S.cats.filter(c => GASTO.includes(c.grupo)).map(c => ({ mes: S.mes + "-01", categoria_id: c.id, importe: Math.max(0, Math.round(-prev.reduce((a, p) => a + (p.t[c.id] || 0), 0) / prev.length)), nota: "", desglose: [] }));
+        await N.upsert("presupuestos", rows, "user_id,mes,categoria_id"); await loadAll(); render();
+      });
+      return;
+    }
+    const T = totals(S.mes), M = metas(), ing = ingresosDe(S.mes), cats = S.cats.filter(c => GASTO.includes(c.grupo)), gasto = {}, pl = {};
+    cats.forEach(c => { gasto[c.id] = -(T.t[c.id] || 0); pl[c.id] = (by[c.id] || {}).importe || 0; });
+    const E = P.estado({ ingresos: ing.v, devuelto: T.dev, gasto, plan: pl, objetivo: M.objetivo, minimo: M.minimo });
+    const margen = M.objetivo - M.minimo, guardar = Object.values(by).flatMap(b => b.partes).filter(p => p.anual).reduce((a, p) => a + p.v, 0);
+    const efe = catByName("Efectivo"), suelto = efe ? gasto[efe.id] - pl[efe.id] : 0;
+    const msg = !M.objetivo ? "Toca para fijar cuánto quieres ahorrar."
+      : E.nivel === "bien" ? `Vas bien para tu objetivo de ${eur(M.objetivo)}.`
+      : E.nivel === "margen" ? `Has usado ${eur(E.usado)} de los ${eur(margen)} de margen. El mínimo es ${eur(M.minimo)}.`
+      : `Estás ${eur(M.minimo - E.ahorro)} por debajo de tu mínimo de ${eur(M.minimo)}.`;
+    const row = c => {
+      const g = gasto[c.id], p = pl[c.id], left = r2(p - g), x = by[c.id] || { partes: [] };
+      const sub = x.partes.filter(q => q.n).map(q => `${q.n} ${eur(q.v)}`).join(" · ") || x.nota || "";
+      return `<button class="catbar" type="button" data-c="${c.id}"><div class="brow-top"><span class="name">${ICON[c.nombre] || "•"} ${esc(c.nombre)}</span><span class="vals num"><b>${eur(g)}</b> de ${eur(p)}</span></div>
+        <div class="prog ${left < 0 ? "over" : p && g / p >= 0.85 ? "near" : ""}"><div style="width:${p ? Math.min(100, Math.max(0, g / p * 100)) : g > 0 ? 100 : 0}%"></div></div>
+        <div class="bfoot"><span class="xsmall muted">${esc(sub)}</span><span class="xsmall num ${left < 0 ? "neg" : "muted"}">${left < 0 ? "Te has pasado " + eur(-left) : "Quedan " + eur(left)}</span></div></button>`;
+    };
+    v.insertAdjacentHTML("beforeend", `<div class="card hero"><div class="label">Te queda para gastar</div><div class="big num">${eur(E.queda)}</div>
+      <div class="hero-row"><div><span>Presupuesto</span><b class="num">${eur(E.total)}</b></div><div><span>Gastado${T.dev ? ", sin lo devuelto" : ""}</span><b class="num">${eur(E.gastado - T.dev)}</b></div></div></div>
+      <button class="card meta" id="aho" type="button"><span class="brow-top"><span class="name">Ahorro si cumples el presupuesto</span><b class="num ${E.nivel === "bajo" ? "neg" : ""}">${eur(E.ahorro)}</b></span>
+        <span class="prog ${E.nivel === "bajo" ? "over" : E.nivel === "margen" ? "near" : ""}"><span style="width:${M.objetivo ? Math.min(100, Math.max(0, E.ahorro / M.objetivo * 100)) : 0}%"></span></span><span class="xsmall muted">${msg}${ing.previsto ? " Calculado con los ingresos del mes anterior, hasta que cobres." : ""}</span></button>
+      ${suelto > 0.005 ? `<button class="counter-pill" id="efe" type="button"><span>Efectivo sin repartir</span><b>${eur(suelto)} ›</b></button>` : ""}
+      ${GASTO.map(g => { const L = cats.filter(c => c.grupo === g && (pl[c.id] || Math.abs(gasto[c.id]) >= 0.005)); return L.length ? `<div class="card"><div class="card-head"><h3>${g}</h3><span class="xsmall muted num">${eur(L.reduce((a, c) => a + gasto[c.id], 0))} de ${eur(L.reduce((a, c) => a + pl[c.id], 0))}</span></div>${L.map(row).join("")}</div>` : ""; }).join("")}
+      <button class="btn secondary" type="button" id="otra">Añadir otra categoría</button>
+      <p class="xsmall muted">${guardar ? `El presupuesto incluye ${eur(guardar)} al mes para recibos que no llegan todos los meses. ` : ""}${de === S.mes ? "Lo que cambies vale también para los meses siguientes." : `Usa el presupuesto de ${mLabel(de)}. Lo que cambies valdrá desde ${mLabel(S.mes)}.`}</p>`);
+    $("#aho").onclick = editGoal;
+    if ($("#efe")) $("#efe").onclick = () => { S.f = { q: "", cat: efe.id, banco: "", rev: false, limit: 80 }; go("movimientos"); };
+    $$(".catbar", v).forEach(b => b.onclick = () => editBudget(b.dataset.c));
+    $("#otra").onclick = () => {
+      const L = cats.filter(c => !$(`.catbar[data-c="${c.id}"]`, v));
+      openSheet("Añadir categoría", L.map(c => `<button class="btn secondary" style="margin-bottom:8px" type="button" data-c="${c.id}">${ICON[c.nombre] || "•"} ${esc(c.nombre)}</button>`).join("") || '<p class="muted">Ya están todas.</p>');
+      $$("#sheetBody [data-c]").forEach(b => b.onclick = () => editBudget(b.dataset.c));
+    };
+  }
+  function editGoal() {
+    const M = metas();
+    openSheet("Tu ahorro", `<div class="field"><label for="gO">Objetivo al mes</label><input id="gO" inputmode="decimal" value="${inp(M.objetivo)}"></div>
+      <div class="field"><label for="gM">Mínimo, si el mes se complica</label><input id="gM" inputmode="decimal" value="${inp(M.minimo)}"></div><button class="btn" id="save" type="button">Guardar</button>`);
+    $("#save").onclick = () => busy($("#save"), async () => {
+      const objetivo = P.calc($("#gO").value), minimo = P.calc($("#gM").value);
+      if (!(objetivo >= 0 && minimo >= 0)) throw new Error("Escribe los dos importes, por ejemplo 600 y 450.");
+      if (minimo > objetivo) throw new Error("El mínimo no puede ser mayor que el objetivo.");
+      await N.upsert("ajustes", { datos: Object.assign({}, S.ajustes, { ahorro: { objetivo, minimo } }) }, "user_id");
+      await loadAll(); closeSheet(); render(); toast("Guardado");
+    });
+  }
+  function editBudget(id) {
+    const c = cat(id), mes = S.mes, { de, by } = plan(mes), b = by[id] || { importe: 0, nota: "", partes: [] };
+    const L = b.partes.length ? b.partes.map(p => ({ n: p.n, e: p.e, anual: !!p.anual })) : [{ n: "", e: b.importe ? inp(b.importe) : "", anual: false }];
+    openSheet(c.nombre, `<p class="small muted">Puedes escribir sumas y restas, como 60+30.</p><div id="lines"></div><button class="link" id="add" type="button">+ Añadir concepto</button>
+      <p class="mov-sum"><span>Total de ${mLabel(mes)}</span><b class="num" id="tot"></b></p>
+      <div class="field"><label for="bN">Comentario</label><textarea id="bN" rows="2" maxlength="300">${esc(b.nota)}</textarea></div>
+      <button class="btn" id="save" type="button">Guardar</button><button class="btn secondary" style="margin-top:10px" id="ver" type="button">Ver sus movimientos</button>`);
+    const val = l => l.e.trim() ? P.calc(l.e) : 0;
+    const total = () => { const t = L.reduce((a, l) => a + val(l), 0); $("#tot").textContent = isNaN(t) ? "Hay un importe que no se entiende" : eur(t); return r2(t); };
+    const draw = () => {
+      $("#lines").innerHTML = L.map((l, i) => `<div class="bline"><input placeholder="Concepto" maxlength="60" aria-label="Concepto ${i + 1}" value="${esc(l.n)}"><input inputmode="text" placeholder="0,00" aria-label="Importe ${i + 1}" value="${esc(l.e)}"><button class="icon-btn" type="button" aria-label="Quitar concepto ${i + 1}">✕</button>
+        <label class="xsmall muted"><input type="checkbox" ${l.anual ? "checked" : ""}> Es la parte mensual de un recibo que no llega cada mes</label></div>`).join("");
+      $$("#lines .bline").forEach((d, i) => {
+        const [n, e, a] = $$("input", d);
+        n.oninput = () => L[i].n = n.value; e.oninput = () => { L[i].e = e.value; total(); }; a.onchange = () => L[i].anual = a.checked;
+        $("button", d).onclick = () => { L.splice(i, 1); draw(); };
+      });
+      total();
+    };
+    draw();
+    $("#add").onclick = () => { L.push({ n: "", e: "", anual: false }); draw(); };
+    $("#ver").onclick = () => { hideSheet(); history.replaceState(null, ""); S.f = { q: "", cat: id, banco: "", rev: false, limit: 80 }; go("movimientos"); };
+    $("#save").onclick = () => busy($("#save"), async () => {
+      const t = total();
+      if (!(t >= 0)) throw new Error("Revisa los importes: usa números, sumas o restas.");
+      const partes = L.filter(l => l.n.trim() || l.e.trim()).map(l => Object.assign({ n: l.n.trim(), e: l.e.trim(), v: val(l) }, l.anual ? { anual: true } : {}));
+      const all = Object.assign({}, by, { [id]: { importe: t, nota: $("#bN").value.trim(), partes } });
+      // El primer cambio de un mes copia el presupuesto que venía usando, para no tocar los meses anteriores
+      const rows = Object.entries(all).filter(([k]) => de !== mes || k === id).map(([k, x]) => ({ mes: mes + "-01", categoria_id: k, importe: x.importe, nota: x.nota, desglose: x.partes }));
+      await N.upsert("presupuestos", rows, "user_id,mes,categoria_id");
+      await loadAll(); closeSheet(); const y = window.scrollY; render(); window.scrollTo(0, y); toast("Guardado");
+    });
+  }
+  async function importBudget(j) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(j.mes || "")) throw new Error("El presupuesto no indica el mes.");
+    const rows = Object.entries(j.categorias || {}).map(([n, partes]) => {
+      const c = catByName(n); if (!c) throw new Error(`No existe la categoría «${n}».`);
+      const L = partes.map(p => Object.assign({ n: String(p.n || ""), e: String(p.e), v: P.calc(p.e) }, p.anual ? { anual: true } : {}));
+      const importe = r2(L.reduce((a, p) => a + p.v, 0)); if (!(importe >= 0)) throw new Error(`Hay un importe que no se entiende en «${n}».`);
+      return { mes: j.mes + "-01", categoria_id: c.id, importe, nota: "", desglose: L };
+    });
+    if (rows.length) await N.upsert("presupuestos", rows, "user_id,mes,categoria_id");
+    if (j.ahorro) { S.ajustes = Object.assign({}, S.ajustes, { ahorro: { objetivo: +j.ahorro.objetivo || 0, minimo: +j.ahorro.minimo || 0 } }); await N.upsert("ajustes", { datos: S.ajustes }, "user_id"); }
+    return `presupuesto de ${mLabel(j.mes)} guardado (${eur(rows.reduce((a, r) => a + r.importe, 0))}).`;
+  }
+
   const title = m => m.propio || m.quien || m.concepto;
   function movimientos(v) {
     const F = S.f;
@@ -138,6 +256,8 @@
   const patternOf = m => "^" + B.plain(m.quien).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";
   function edit(m) {
     const opts = sel => S.cats.map(c => `<option value="${c.id}" ${c.id === sel ? "selected" : ""}>${esc(c.nombre)}</option>`).join("");
+    // Para el efectivo, los conceptos del presupuesto que se pagan cada mes
+    const sug = m.op === "cajero" ? Object.entries(plan(m.mes).by).flatMap(([catId, b]) => b.partes.filter(p => p.n && !p.anual && p.v > 0).map(p => ({ catId, n: p.n, v: p.v }))) : [];
     const same = S.movs.filter(x => x !== m && x.op === m.op && B.plain(x.quien) === B.plain(m.quien) && !x.corregido);
     openSheet("Editar movimiento", `<div class="orig"><b class="num">${eur(m.importe)}</b>${dLabel(m.fechaCompra || m.fecha)} · ${esc(m.banco)}<br>${esc(m.concepto)}</div>
       <div class="field"><label for="eP">Concepto</label><input id="eP" maxlength="200" value="${esc(m.propio)}" placeholder="${esc(m.quien)}"></div>
@@ -147,30 +267,36 @@
         <label class="radio"><input type="radio" name="sc" value="prox"><span>A este y a los próximos de «${esc(m.quien)}»</span></label>
         ${same.length ? `<label class="radio"><input type="radio" name="sc" value="todos"><span>A este, a los próximos y ${same.length === 1 ? "al otro que ya hay" : `a los ${same.length} que ya hay`}</span></label>` : ""}</fieldset>
       <div class="card-head"><h3 class="small">Repartir entre categorías</h3><button class="link" id="add" type="button">+ Añadir parte</button></div>
+      ${sug.length ? `<p class="xsmall muted">Toca lo que pagaste con este dinero:</p><div class="dchips" id="sug">${sug.map((s, i) => `<button class="dchip" type="button" data-i="${i}">${esc(s.n)} ${eur(s.v)}</button>`).join("")}</div>` : ""}
       <div id="parts"></div><p class="xsmall muted" id="rest"></p>
       <button class="btn" id="save" type="button">Guardar</button>`);
-    const sign = m.importe < 0 ? -1 : 1, P = m.partes.map(p => ({ catId: p.catId, v: String(r2(p.importe * sign)).replace(".", ",") }));
-    const val = p => { const s = p.v.trim(); return s ? +(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s) : NaN; };
-    const rest = () => { $("#rest").textContent = P.length ? `Quedan ${eur(Math.abs(m.importe) - P.reduce((a, p) => a + (val(p) || 0), 0))} en ${cat($("#eC").value).nombre}.` : ""; };
+    const sign = m.importe < 0 ? -1 : 1, D = m.partes.map(p => ({ catId: p.catId, nota: p.nota, v: String(r2(p.importe * sign)).replace(".", ",") }));
+    const val = p => P.calc(p.v);
+    const rest = () => { $("#rest").textContent = D.length ? `Quedan ${eur(Math.abs(m.importe) - D.reduce((a, p) => a + (val(p) || 0), 0))} en ${cat($("#eC").value).nombre}.` : ""; };
     const draw = () => {
-      $("#parts").innerHTML = P.map((p, i) => `<div class="split"><select aria-label="Categoría de la parte ${i + 1}">${opts(p.catId)}</select><input inputmode="decimal" placeholder="0,00" aria-label="Importe de la parte ${i + 1}" value="${esc(p.v)}"><button class="icon-btn" type="button" aria-label="Quitar parte ${i + 1}">✕</button></div>`).join("");
-      $$("#parts .split").forEach((d, i) => { $("select", d).onchange = e => P[i].catId = e.target.value; $("input", d).oninput = e => { P[i].v = e.target.value; rest(); }; $("button", d).onclick = () => { P.splice(i, 1); draw(); }; });
+      $("#parts").innerHTML = D.map((p, i) => `<div class="split"><select aria-label="Categoría de la parte ${i + 1}">${opts(p.catId)}</select><input inputmode="decimal" placeholder="0,00" aria-label="Importe de la parte ${i + 1}" value="${esc(p.v)}"><button class="icon-btn" type="button" aria-label="Quitar parte ${i + 1}">✕</button></div>`).join("");
+      $$("#parts .split").forEach((d, i) => { $("select", d).onchange = e => { D[i].catId = e.target.value; D[i].nota = ""; }; $("input", d).oninput = e => { D[i].v = e.target.value; rest(); }; $("button", d).onclick = () => { D.splice(i, 1); draw(); }; });
       rest();
     };
     draw();
-    $("#add").onclick = () => { P.push({ catId: (catByName("Otros") || S.cats[0]).id, v: "" }); draw(); };
+    $$("#sug .dchip").forEach(b => b.onclick = () => {
+      const x = sug[b.dataset.i], left = r2(Math.abs(m.importe) - D.reduce((a, p) => a + (val(p) || 0), 0));
+      if (left <= 0) return toast("Ya has repartido todo el dinero.");
+      D.push({ catId: x.catId, nota: x.n, v: inp(Math.min(x.v, left)) }); draw();
+    });
+    $("#add").onclick = () => { D.push({ catId: (catByName("Otros") || S.cats[0]).id, v: "" }); draw(); };
     const scope = () => { $("#scope").hidden = $("#eC").value === m.catId && m.confianza !== "revisar"; };
     $("#eC").onchange = () => { scope(); rest(); }; scope();
     $("#save").onclick = () => busy($("#save"), async () => {
       const c = $("#eC").value, sc = $("#scope").hidden ? "uno" : $("input[name=sc]:checked").value;
-      const parts = P.map(p => ({ catId: p.catId, v: r2(val(p)) }));
+      const parts = D.map(p => ({ catId: p.catId, nota: p.nota || "", v: r2(val(p)) }));
       if (parts.some(p => !(p.v > 0))) throw new Error("Pon un importe mayor que cero en cada parte.");
       if (r2(parts.reduce((a, p) => a + p.v, 0)) > r2(Math.abs(m.importe))) throw new Error("Las partes suman más que el movimiento.");
       const propio = $("#eP").value.trim(), moved = c !== m.catId;
       await N.update("movimientos", [m.rid], Object.assign({ concepto_propio: propio, categoria_id: c, confianza: "alta", corregido: true }, moved ? { subcategoria: "" } : {}));
       if (JSON.stringify(parts.map(p => [p.catId, p.v])) !== JSON.stringify(m.partes.map(p => [p.catId, r2(p.importe * sign)]))) {
         const old = m.partes.map(p => p.id);
-        if (parts.length) await N.insert("repartos", parts.map(p => ({ movimiento_id: m.rid, categoria_id: p.catId, importe: p.v * sign })));
+        if (parts.length) await N.insert("repartos", parts.map(p => ({ movimiento_id: m.rid, categoria_id: p.catId, importe: p.v * sign, nota: p.nota })));
         if (old.length) await N.remove("repartos", old);
       }
       if (sc !== "uno") {
@@ -188,7 +314,7 @@
   // ── Importar y copia ──────────────────────────────────────
   function datos(v) {
     const last = b => { const l = S.movs.filter(m => m.banco === b); return l.length ? `${l.length} movimientos, hasta el ${dLabel(l[0].fecha)}` : "Sin movimientos"; };
-    v.innerHTML = `<div class="card"><h3>Importar extractos</h3><label class="drop"><input type="file" id="files" multiple accept=".xlsx,.json"><b>Elegir archivos</b><br><span class="small muted">Openbank, MyInvestor y Edenred (.xlsx) o tus reglas (.json). Puedes elegir varios a la vez.</span></label>
+    v.innerHTML = `<div class="card"><h3>Importar extractos</h3><label class="drop"><input type="file" id="files" multiple accept=".xlsx,.json"><b>Elegir archivos</b><br><span class="small muted">Openbank, MyInvestor y Edenred (.xlsx), o tus reglas y tu presupuesto (.json). Puedes elegir varios a la vez.</span></label>
       <div id="res" style="margin-top:12px" aria-live="polite"></div><p class="xsmall muted">Puedes repetir un extracto: solo se añade lo nuevo y no se cambia lo que hayas corregido.</p></div>
       <div class="card" id="bk"></div><div class="card"><h3>Tus cuentas</h3><div class="counter-lines">${S.cuentas.map(c => `<div><span>${esc(c.nombre)}</span><b>${last(c.banco)}</b></div>`).join("")}<div><span>Reglas aprendidas</span><b>${S.reglas.length}</b></div></div></div>
       <div class="card"><h3>Copia de seguridad</h3><p class="small muted">Descarga todos tus movimientos en un archivo que se abre con Excel. Guárdalo en tu OneDrive.</p><button class="btn secondary" id="csv" type="button" ${S.movs.length ? "" : "disabled"}>Descargar copia</button></div>
@@ -204,7 +330,7 @@
     };
     bankCard($("#bk"));
     $("#csv").onclick = csv;
-    $("#out2").onclick = async () => { await N.logout(); Object.assign(S, { movs: [], reglas: [], cats: [], cuentas: [] }); login(); };
+    $("#out2").onclick = async () => { await N.logout(); Object.assign(S, { movs: [], presu: [], reglas: [], cats: [], cuentas: [] }); login(); };
   }
 
   // ── Conexión con Openbank ─────────────────────────────────
@@ -239,12 +365,7 @@
     $$("#sheetBody [data-i]").forEach(b => b.onclick = () => busy(b, async () => { await N.fn("banco", { accion: "elegir", banco: BANCO, i: +b.dataset.i }); closeSheet(); const t = await sync(); render(); toast(t, 5000); }));
   }
 
-  // Asigna categoría con las reglas aprendidas
-  function sort(m, titular, fixes) {
-    const rules = S.reglas.map(r => ({ quien: r.patron, op: r.operacion, min: r.importe_min && +r.importe_min, categoria: (cat(r.categoria_id) || {}).nombre, sub: r.subcategoria }));
-    Object.assign(m, B.classify(m, { titular, rules, fixes }), { corregido: !!fixes[m.id] });
-    if (!catByName(m.categoria)) Object.assign(m, { categoria: "Otros", sub: "", confianza: "revisar" });
-  }
+  const sort = (m, titular, fixes) => B.assign(m, { reglas: S.reglas, cats: S.cats, titular, fixes });
   async function store(fresh) {
     const before = new Map(S.movs.map(m => [m.id, m.pareja]));
     B.pairTransfers(S.movs.concat(fresh));
@@ -256,7 +377,9 @@
     const msgs = [], stmts = []; let fixes = {}, titular = S.ajustes.titular || "";
     for (const f of files) {
       try {
-        if (/\.json$/i.test(f.name)) { const j = JSON.parse(await f.text()); Object.assign(fixes, j.fixes || {}); msgs.push({ t: `${f.name}: ${await importRules(j.rules || [])} reglas nuevas.` }); }
+        if (/\.json$/i.test(f.name)) { const j = JSON.parse(await f.text()); Object.assign(fixes, j.fixes || {});
+          if (j.presupuesto) msgs.push({ t: `${f.name}: ${await importBudget(j.presupuesto)}` });
+          if (j.rules) msgs.push({ t: `${f.name}: ${await importRules(j.rules)} reglas nuevas.` }); }
         else { const st = B.parseStatement(await B.readXlsx(await f.arrayBuffer())); titular = titular || st.titular; stmts.push([f.name, st]); }
       } catch (e) { msgs.push({ err: true, t: `${f.name}: ${e.message}` }); }
     }
@@ -282,6 +405,11 @@
       if (!have.has(key(row))) { have.add(key(row)); rows.push(row); }
     }
     if (rows.length) await N.insert("reglas", rows);
+    // «aplicar» también cambia lo que ya estaba guardado, salvo lo corregido a mano
+    for (const r of rows.filter(r => list.some(x => x.aplicar && x.quien === r.patron))) {
+      const re = new RegExp(r.patron, "i"), ids = S.movs.filter(m => !m.corregido && (!r.operacion || r.operacion === m.op) && Math.abs(m.importe) >= (r.importe_min || 0) && re.test(B.plain(m.quien))).map(m => m.rid);
+      if (ids.length) await N.update("movimientos", ids, { categoria_id: r.categoria_id, subcategoria: r.subcategoria, confianza: "alta" });
+    }
     S.reglas = await N.all("reglas", "orden,id");
     return rows.length;
   }
@@ -297,8 +425,9 @@
   // ── Ventana y botón atrás ─────────────────────────────────
   let back = null;
   function openSheet(t, html) {
-    back = document.activeElement; $("#sheetTitle").textContent = t; $("#sheetBody").innerHTML = html; $("#sheet").hidden = false;
-    document.body.classList.add("sheet-open"); history.pushState({ sheet: 1 }, ""); $("#sheet .icon-btn").focus();
+    const was = !$("#sheet").hidden; if (!was) back = document.activeElement; // una ventana puede abrir otra
+    $("#sheetTitle").textContent = t; $("#sheetBody").innerHTML = html; $("#sheet").hidden = false;
+    document.body.classList.add("sheet-open"); if (!was) history.pushState({ sheet: 1 }, ""); $("#sheet .icon-btn").focus();
   }
   function hideSheet() { $("#sheet").hidden = true; document.body.classList.remove("sheet-open"); if (back && back.isConnected) back.focus(); }
   function closeSheet() { if ($("#sheet").hidden) return; hideSheet(); if (history.state && history.state.sheet) history.back(); }

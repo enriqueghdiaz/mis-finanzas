@@ -171,6 +171,16 @@
     return res(m.importe > 0 ? "Reembolso" : "Otros", "", "revisar");
   }
 
+  // Categoría de un movimiento nuevo con las filas de la base de datos (reglas y categorías)
+  function assign(m, { reglas, cats, titular, fixes = {} }) {
+    const name = id => (cats.find(c => c.id === id) || {}).nombre;
+    const rules = reglas.map(r => ({ quien: r.patron, op: r.operacion, min: r.importe_min && +r.importe_min, categoria: name(r.categoria_id), sub: r.subcategoria }));
+    Object.assign(m, classify(m, { titular, rules, fixes }), { corregido: !!fixes[m.id] });
+    if (!cats.some(c => c.nombre === m.categoria)) Object.assign(m, { categoria: "Otros", sub: "", confianza: "revisar" });
+    return m;
+  }
+  const toRow = (m, cuentas, cats) => Object.assign(m.ref ? { ref_banco: m.ref } : {}, { cuenta_id: cuentas.find(c => c.banco === m.banco).id, categoria_id: cats.find(c => c.nombre === m.categoria).id, clave_origen: m.id, origen: m.origen || "extracto", fecha: m.fecha, fecha_compra: m.fechaCompra || null, concepto: m.concepto, quien: m.quien, nota: m.nota, operacion: m.op, importe: Math.round(m.importe * 100) / 100, saldo: m.saldo, subcategoria: m.sub, confianza: m.confianza, corregido: !!m.corregido, pareja_clave: m.pareja || null });
+
   // Une las dos caras de un traspaso (sale de un banco y entra en el otro)
   function pairTransfers(all, days = 4) {
     const day = f => Date.parse(f) / 864e5, inn = all.filter(m => m.categoria === "Interno" && m.importe > 0);
@@ -264,7 +274,7 @@
     return st;
   }
 
-  const api = { plain, readXlsx, parseStatement, balanceBreaks, describe, classify, pairTransfers, merge, fromApi, matchUp, reconcile, periods, periodOf, importFile, maskCards };
+  const api = { plain, readXlsx, parseStatement, balanceBreaks, describe, classify, assign, toRow, pairTransfers, merge, fromApi, matchUp, reconcile, periods, periodOf, importFile, maskCards };
   root.Banco = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

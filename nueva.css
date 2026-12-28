@@ -1,4 +1,4 @@
-.tabbar-3 { grid-template-columns: repeat(3, 1fr); }
+.tabbar-4 { grid-template-columns: repeat(4, 1fr); }
 .catbar { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--border); text-align: left; cursor: pointer; padding: 10px 0; }
 .catbar:last-child { border-bottom: 0; }
 .orig { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
@@ -11,3 +11,17 @@
 .drop:focus-within { border-color: var(--brand); }
 .drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .month-switch .m small { display: block; font-size: 11.5px; font-weight: 400; color: var(--text-2); text-align: center; text-transform: none; }
+.bfoot { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; }
+.bfoot span:first-child { min-width: 0; }
+.bfoot .num { white-space: nowrap; }
+.meta { display: block; width: 100%; text-align: left; cursor: pointer; }
+.meta .prog, .meta .prog span, .meta > .xsmall { display: block; }
+.meta .prog { margin: 8px 0; }
+.meta .prog span { height: 100%; border-radius: 99px; background: var(--brand); }
+.meta .prog.near span { background: var(--warn); }
+.meta .prog.over span { background: var(--neg); }
+.bline { display: grid; grid-template-columns: 1fr 104px 36px; gap: 6px 8px; margin-bottom: 12px; }
+.bline > input { min-width: 0; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
+.bline label { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; }
+#sug { margin: 6px 0 12px; }
+button.dchip { padding: 8px 11px; font-size: 13px; cursor: pointer; color: var(--text); }
