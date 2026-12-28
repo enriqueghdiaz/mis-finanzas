@@ -690,11 +690,18 @@
   }
 
   // ── Importar y copia ──────────────────────────────────────
+  // El aspecto se guarda en el dispositivo, en el mismo sitio que la versión antigua
+  const local = () => { try { return JSON.parse(localStorage.getItem("fin_settings")) || {}; } catch (e) { return {}; } };
+  const tema = () => local().theme || "auto";
+  function aplicaTema(t) { t === "auto" ? document.documentElement.removeAttribute("data-theme") : document.documentElement.setAttribute("data-theme", t); }
+  function ponTema(t) { aplicaTema(t); try { localStorage.setItem("fin_settings", JSON.stringify(Object.assign(local(), { theme: t }))); } catch (e) {} }
+
   function datos(v) {
     const last = b => { const l = S.movs.filter(m => m.banco === b); return l.length ? `${l.length} movimientos, hasta el ${dLabel(l[0].fecha)}` : "Sin movimientos"; };
     v.innerHTML = `<div class="card"><h3>Importar extractos</h3><label class="drop"><input type="file" id="files" multiple accept=".xlsx,.json"><b>Elegir archivos</b><br><span class="small muted">Openbank, MyInvestor y Edenred (.xlsx), o tus reglas, presupuesto y huchas (.json). Puedes elegir varios a la vez.</span></label>
       <div id="res" style="margin-top:12px" aria-live="polite"></div><p class="xsmall muted">Puedes repetir un extracto: solo se añade lo nuevo y no se cambia lo que hayas corregido.</p></div>
       <div class="card" id="bk"></div><div class="card"><h3>Tus cuentas</h3><div class="counter-lines">${S.cuentas.map(c => `<div><span>${esc(c.nombre)}</span><b>${last(c.banco)}</b></div>`).join("")}<div><span>Reglas aprendidas</span><b>${S.reglas.length}</b></div></div></div>
+      <div class="card"><h3>Aspecto</h3><div class="seg" id="tema" role="group" aria-label="Aspecto">${[["light", "Claro"], ["dark", "Oscuro"], ["auto", "Automático"]].map(([k, n]) => `<button type="button" data-t="${k}">${n}</button>`).join("")}</div><p class="xsmall muted">Automático usa el modo de tu móvil u ordenador. Se guarda en cada dispositivo por separado.</p></div>
       <div class="card"><h3>Copia de seguridad</h3><p class="small muted">Descarga todos tus movimientos en un archivo que se abre con Excel. Guárdalo en tu OneDrive.</p><button class="btn secondary" id="csv" type="button" ${S.movs.length ? "" : "disabled"}>Descargar copia</button></div>
       <div class="card"><h3>Sesión</h3><p class="small muted">${esc(N.email())}</p><button class="btn secondary" id="out2" type="button">Cerrar sesión</button><p class="small" style="margin-top:14px"><a href="antigua.html">Abrir la versión antigua, la del Excel</a></p></div>`;
     $("#files").onchange = async e => {
@@ -708,6 +715,9 @@
     };
     bankCard($("#bk"));
     $("#csv").onclick = csv;
+    const marca = () => $$("#tema button").forEach(b => { const on = b.dataset.t === tema(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    $$("#tema button").forEach(b => b.onclick = () => { ponTema(b.dataset.t); marca(); });
+    marca();
     $("#out2").onclick = async () => { await N.logout(); Object.assign(S, { movs: [], presu: [], huchas: [], hmovs: [], reglas: [], cats: [], cuentas: [] }); login(); };
   }
 
@@ -878,7 +888,7 @@
     }
   }
   N.onSignedOut(() => login("La sesión ha caducado. Vuelve a entrar."));
-  try { const t = (JSON.parse(localStorage.getItem("fin_settings")) || {}).theme; if (t && t !== "auto") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+  aplicaTema(tema());
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   N.signedIn() ? start() : login();
 })();
