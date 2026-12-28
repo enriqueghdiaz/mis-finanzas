@@ -782,6 +782,7 @@
     const c = conn(), left = c && Math.floor((Date.parse(c.valida_hasta) - Date.now()) / 864e5);
     if (!c) el.innerHTML = `<h3>Conectar Openbank</h3><p class="small muted">Tus movimientos llegarán solos. Escribirás tu contraseña en la página de Openbank; la app nunca la ve y solo puede leer.</p><button class="btn" type="button" id="bGo">Conectar Openbank</button>`;
     else el.innerHTML = `<h3>Openbank conectado</h3><p class="small muted">${c.ultima_sync ? "Última actualización: " + new Date(c.ultima_sync).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Todavía sin actualizar"}. ${left < 0 ? "El permiso ha caducado." : `El permiso dura ${left} días más.`}</p>
+      ${S.envio ? `<div class="alert" style="margin-bottom:12px" id="envio"><span class="i">i</span><div>${BANCO} acaba de enviar ${S.envio.n} movimientos ya hechos${S.envio.dia ? `. Los del último día, el ${dLabel(S.envio.dia)}: ${S.envio.ult.map(eur).join("; ")}` : ""}. Pendientes: ${S.envio.pend}.</div></div>` : ""}
       <button class="btn" type="button" id="bSync">Actualizar ahora</button><div class="btn-row" style="margin-top:10px"><button class="btn secondary" type="button" id="bGo">Renovar permiso</button><button class="btn danger" type="button" id="bOff">Desconectar</button></div>`;
     $("#bGo").onclick = () => busy($("#bGo"), async () => { const r = await N.fn("banco", { accion: "conectar", banco: BANCO }); if (!/^https:\/\//.test(r.url || "")) throw new Error("Enable Banking no ha devuelto una dirección válida."); location.assign(r.url); });
     if (c) {
@@ -796,12 +797,15 @@
     const last = S.movs.filter(m => m.banco === BANCO).map(m => m.fecha).sort().pop() || today();
     const desde = new Date(Date.parse(last < today() ? last : today()) - (S.movs.some(m => m.banco === BANCO) ? 10 : 89) * 864e5).toISOString().slice(0, 10);
     const r = await N.fn("banco", { accion: "movimientos", banco: BANCO, desde });
+    // Lo que ha mandado el banco esta vez, para poder ver si falta algo por su parte o por la nuestra
+    const orden = r.movimientos.slice().sort((a, b) => a.fecha < b.fecha ? 1 : -1), dia = orden.length ? orden[0].fecha : null;
+    S.envio = { n: orden.length, dia, ult: orden.filter(m => m.fecha === dia).map(m => m.importe), pend: r.pendientes || 0 };
     const { nuevos, enlazados } = B.reconcile(S.movs, B.fromApi(r.movimientos, BANCO));
     for (const e of enlazados) await N.update("movimientos", [e.mov.rid], { ref_banco: e.ref });
     nuevos.forEach(m => sort(m, S.ajustes.titular, {}));
     await store(nuevos); await loadAll();
     const rev = nuevos.filter(m => m.confianza === "revisar").length;
-    return nuevos.length ? `${nuevos.length === 1 ? "1 movimiento nuevo" : nuevos.length + " movimientos nuevos"}${rev ? `, ${rev} por revisar` : ""}.` : "Todo al día.";
+    return nuevos.length ? `${nuevos.length === 1 ? "1 movimiento nuevo" : nuevos.length + " movimientos nuevos"}${rev ? `, ${rev} por revisar` : ""}.` : S.envio.pend ? `Nada nuevo. ${BANCO} tiene ${S.envio.pend === 1 ? "1 movimiento pendiente" : S.envio.pend + " movimientos pendientes"}.` : "Todo al día.";
   }
   function chooseAccount(list) {
     openSheet("Elige tu cuenta", `<p class="small muted">¿Qué cuenta de ${BANCO} quieres usar?</p>` + list.map(a => `<button class="btn secondary" style="margin-bottom:8px" type="button" data-i="${a.i}">${esc(a.nombre)}${a.fin ? " · termina en " + esc(a.fin) : ""}</button>`).join(""));
