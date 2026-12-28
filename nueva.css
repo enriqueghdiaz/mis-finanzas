@@ -58,5 +58,5 @@ button.dchip { padding: 8px 11px; font-size: 13px; cursor: pointer; color: var(-
 .avisof { display: flex; align-items: center; border-bottom: 1px solid var(--border); }
 .avisof .aviso { flex: 1; min-width: 0; padding: 12px 0; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }
 .avisof + .link { margin-top: 12px; }
-.libre p { margin: 6px 0 0; }
+.libre p, #saldo p { margin: 6px 0 0; }
 .libre.over { background: var(--neg-soft); }

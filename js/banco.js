@@ -181,6 +181,22 @@
   }
   const toRow = (m, cuentas, cats) => Object.assign(m.ref ? { ref_banco: m.ref } : {}, { cuenta_id: cuentas.find(c => c.banco === m.banco).id, categoria_id: cats.find(c => c.nombre === m.categoria).id, clave_origen: m.id, origen: m.origen || "extracto", fecha: m.fecha, fecha_compra: m.fechaCompra || null, concepto: m.concepto, quien: m.quien, nota: m.nota, operacion: m.op, importe: Math.round(m.importe * 100) / 100, saldo: m.saldo, subcategoria: m.sub, confianza: m.confianza, corregido: !!m.corregido, pareja_clave: m.pareja || null });
 
+  // Saldo de una cuenta según el banco. En un mismo día no se sabe el orden, así que se busca el saldo del que no parte
+  // ningún otro movimiento. Lo que llega sin saldo se suma si es posterior (o del mismo día) al último saldo conocido.
+  function saldoCuenta(movs) {
+    const c = v => Math.round(v * 100), con = movs.filter(m => m.saldo != null && m.origen !== "manual").map(m => ({ fecha: m.fecha, fin: c(+m.saldo), ini: c(+m.saldo) - c(m.importe) }));
+    if (!con.length) return null;
+    const dia = con.reduce((a, m) => m.fecha > a ? m.fecha : a, ""), hoy = con.filter(m => m.fecha === dia), n = {};
+    hoy.forEach(m => { n[m.fin] = (n[m.fin] || 0) + 1; n[m.ini] = (n[m.ini] || 0) - 1; });
+    const fin = Object.keys(n).filter(k => n[k] > 0);
+    // Si el día acaba con el mismo saldo con el que empezó, vale el que venía del día anterior
+    let v = fin.length === 1 ? +fin[0] : null;
+    if (!fin.length) { const a = saldoCuenta(movs.filter(m => m.fecha < dia)); v = a ? c(a.v) : hoy[0].fin; }
+    if (v == null) return null;
+    const sin = movs.filter(m => m.saldo == null && m.origen === "banco" && m.fecha >= dia);
+    return { v: (v + sin.reduce((a, m) => a + c(m.importe), 0)) / 100, fecha: sin.reduce((a, m) => m.fecha > a ? m.fecha : a, dia) };
+  }
+
   // Une las dos caras de un traspaso (sale de un banco y entra en el otro)
   function pairTransfers(all, days = 4) {
     const day = f => Date.parse(f) / 864e5, inn = all.filter(m => m.categoria === "Interno" && m.importe > 0);
@@ -274,7 +290,7 @@
     return st;
   }
 
-  const api = { plain, readXlsx, parseStatement, balanceBreaks, describe, classify, assign, toRow, pairTransfers, merge, fromApi, matchUp, reconcile, periods, periodOf, importFile, maskCards };
+  const api = { plain, readXlsx, parseStatement, balanceBreaks, describe, classify, assign, toRow, saldoCuenta, pairTransfers, merge, fromApi, matchUp, reconcile, periods, periodOf, importFile, maskCards };
   root.Banco = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

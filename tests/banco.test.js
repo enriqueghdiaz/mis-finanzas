@@ -82,3 +82,14 @@ test("dos movimientos del banco idénticos y sin referencia son dos", () => {
   const t = { ref: null, fecha: "2025-12-09", importe: -3, texto: "ONCE", otro: "" };
   assert.equal(new Set(B.fromApi([t, t], "Openbank").map(m => m.id)).size, 2);
 });
+test("saldo de la cuenta sin saber el orden dentro del día", () => {
+  const m = (fecha, importe, saldo, origen = "extracto") => ({ fecha, importe, saldo, origen });
+  const l = [m("2026-01-02", -40, 60), m("2026-01-02", 40, 100), m("2026-01-02", -10, 50), m("2026-01-01", 100, 60)];
+  assert.deepEqual(B.saldoCuenta(l), { v: 50, fecha: "2026-01-02" });
+  assert.deepEqual(B.saldoCuenta(l.slice().reverse()), { v: 50, fecha: "2026-01-02" });
+  // Lo del banco sin saldo se suma; lo apuntado a mano y lo anterior, no
+  assert.deepEqual(B.saldoCuenta(l.concat(m("2026-01-03", -5.5, null, "banco"), m("2026-01-03", -7, null, "manual"), m("2026-01-01", -9, null, "banco"))), { v: 44.5, fecha: "2026-01-03" });
+  // El día acaba como empezó
+  assert.equal(B.saldoCuenta([m("2026-01-02", -40, 60), m("2026-01-02", 40, 100), m("2026-01-01", 1, 100)]).v, 100);
+  assert.equal(B.saldoCuenta([m("2026-01-02", -40, null)]), null);
+});
